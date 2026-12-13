@@ -41,6 +41,7 @@ struct hud_timespec {
 int clock_gettime(int, struct hud_timespec *);
 }
 #include "hudhandles.h"
+#include "textfit.h"
 
 // the switch files (the tests point this at a folder of their own)
 #ifndef HUD_SWITCHES
@@ -131,11 +132,18 @@ inline int slotOf(u8 inst) {
   return inst == 2 ? 1 : inst == 0 ? 0 : -1;
 }
 void readTextEnc();
-void textRefused(u32 now);  // a SetText refused (setText's coding fallback, 1.3.9)
+void textRefused(u32 now);      // a SetText refused (setText's coding fallback, 1.3.9)
 void textSeen(u16 h, u32 now);  // the HUD answered the BMW navigation's SetText on handle h (1.5.0, issue #28: learnTexts)
 volatile u32 g_textNo;          // our SetText refused on the terminal drawn on (1.5.0: learnTexts takes the navigation's after 2)
-bool g_streetDesc = true;  // 1.3.11: the street line falls back to the maneuver description (switch hud_street "road": off)
-void readBox2();                            // hud_box_2 (1.3.9)
+// 1.5.4 (issues #73, #81): the BMW navigation's own KOMBITextareaSetFormat (0x211) on the 6WB's street handle, noted from its call
+// on the terminal drawn on (fmtSeen), kept in hud_street_format_seen, and sent before our street texts (setText)
+void fmtSeen(u16 h, const u8 *six);
+volatile u8 g_navFmt[6];
+volatile bool g_navFmtOn;    // a format is known: noted in this session or read from hud_street_format_seen
+volatile bool g_navFmtSave;  // noted in this session and not yet kept
+volatile u32 g_fmtRefused;   // our 0x211 refused on the terminal drawn on
+bool g_streetDesc = true;    // 1.3.11: the street line falls back to the maneuver description (switch hud_street "road": off)
+void readBox2();             // hud_box_2 (1.3.9)
 bool wordIs(const char *b, const char *w);  // a word at the start of a switch file
 void mirrorAnswer(u16 h, u16 w, u16 ht);    // an ImageGetSize answer from the terminal the copies go to (1.3.9)
 // the layout probe (detectLayout): ImageGetSize answered for handle 5 (the 6WA picture) / 0x1F (the 6WB plane); the BMW navigation
@@ -355,8 +363,8 @@ void navSeen(u8 inst, u16 src, u16 dst, u16 fkt, u8 op, const u8 *d, u32 n) {
   if (g_foreignLogged < 8 && g_log) {
     g_foreignLogged++;
     char m[200];
-    snprintf(m, sizeof m, "CarPlayMenu: HUD: other client on 82/%02x: %04x -> %04x fkt %03x op %u [%02x %02x %02x %02x]%s", inst, src,
-             dst, fkt, op, n > 0 ? d[0] : 0, n > 1 ? d[1] : 0, n > 2 ? d[2] : 0, n > 3 ? d[3] : 0,
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: other client on 82/%02x: %04x -> %04x fkt %03x op %u [%02x %02x %02x %02x]%s", inst,
+             src, dst, fkt, op, n > 0 ? d[0] : 0, n > 1 ? d[1] : 0, n > 2 ? d[2] : 0, n > 3 ? d[3] : 0,
              waiting  ? ": the BMW navigation, still waiting"
              : starts ? ": 4 picture calls in 3 s, the BMW navigation draws"
                       : ": not counted alone");
@@ -476,13 +484,20 @@ void onData(void *, void *is) {
         g_askErr++;
     }
     // 1.3.9: 82/02's answer for its picture buffer (askMirrorSize), for the copies' box
-    if (fkt == 0xC04 && dst == g_self && src != g_self && g_mirror && inst != g_inst && op == kOpResultAck && (an == 6 || an == 7)) {
+    if (fkt == 0xC04 && dst == g_self && src != g_self && g_mirror && inst != g_inst && op == kOpResultAck &&
+        (an == 6 || an == 7)) {
       const u8 *a = p + 32 + (an == 7 ? 3 : 2);
       mirrorAnswer((u16)(p[32] << 8 | p[33]), (u16)(a[0] << 8 | a[1]), (u16)(a[2] << 8 | a[3]));
     }
     if (dst == g_self && src != g_self && inst == g_inst && fkt == 0x210 && (op == 0xF || op == 9)) {
       g_textNo++;
       textRefused(nowMs());
+    }
+    if (dst == g_self && src != g_self && inst == g_inst && fkt == 0x211) {
+      if (op == 0xF || op == 9)
+        g_fmtRefused++;
+      if (g_log)
+        g_log(op == kOpResultAck ? "CarPlayMenu: HUD: text format (0x211) taken" : "CarPlayMenu: HUD: text format (0x211) refused");
     }
     if (dst == g_self && src != g_self && inst == g_inst && (fkt == 0x21D || fkt == 0x220 || fkt == 0x20E)) {
       if (op == kOpResultAck)
@@ -512,6 +527,9 @@ void onData(void *, void *is) {
         }
       }
     }
+    // the BMW navigation's text format on the street handle (1.5.4): a 0x211 request of another client, [handle u16][six u8]
+    if (op <= 8 && src != g_self && normal && inst == g_inst && fkt == 0x211 && dn == 8 && !isOurs(fkt, dd, dn))
+      fmtSeen((u16)(dd[0] << 8 | dd[1]), dd + 2);
     // the HUD's answers to the navigation's texts on the terminal drawn on (1.5.0, issue #28): which handles its texts are on
     if (op == kOpResultAck && src != g_self && dst != g_self && normal && inst == g_inst && fkt == 0x210 && dn >= 2)
       textSeen((u16)(dd[0] << 8 | dd[1]), nowMs());
@@ -582,6 +600,7 @@ enum {
   kSetVisibility = 0x204,
   kSwitchVisibility = 0x20E,
   kSetText = 0x210,
+  kTextFormat = 0x211,  // KOMBITextareaSetFormat
   kSetLineWidth = 0x219,
   kSetFillColor = 0x21B,
   kAddPolygon = 0x21D,
@@ -615,6 +634,18 @@ u32 g_nHide;
 // made the comma a space ("1 5 km", car-reported on an F31). The distance's comma goes as a point ("1.5"), as the plugin's own
 // metres fallback writes it; with hud_comma it goes as it is. Commas in the street stay spaces.
 bool g_comma;
+// The 6WB's street line (1.5.4, issue #73: a BMW 6WB showed "aalsesteenweg" for "Paalsesteenweg"): the line is right-aligned in a field
+// that fits about 13 letters and cuts the rest off at its LEFT edge, so a longer name lost its beginning. The street is fitted to the
+// field by its width (textfit.h, as the KOMBI's: USPS short forms, trailing words, then a cut) before it goes out. The field's width in
+// 1/1000 em of Helvetica's advances: "aalsesteenweg" (6670) was shown whole, "Paalsesteenweg" (7337) lost its P; kStreetW sits just
+// above the first (the cluster's own font is not Helvetica; the switch hud_street_width, a number in the same unit, sets another).
+const u32 kStreetW = 6800;
+u32 g_streetW = kStreetW;
+// hud_street_format (test switch, 1.5.4): the six bytes of KOMBITextareaSetFormat (0x211) sent before the 6WB's street text: offset, background
+// colour, text colour, font, alignment, word wrap (the names are the BMW navigation's own trace line; the values it sends are not known)
+u8 g_streetFmt[6];
+bool g_streetFmtOn;
+u32 g_fmtSaid;  // setText: which format was announced in the log (1 the switch, 2 the navigation's)
 // hud_colour_day: the effect colour while the HMI's CarPlay night mode says day (g_night 0). The F54's palette differs by day: its
 // colour 5, orange at night, is green by day (car-reported 2026-11-18); which index is orange by day is not measured yet
 // (hud_probe.sh colours in daylight). Without the file the effect colour is the same day and night.
@@ -749,11 +780,22 @@ void logBox(const char *why) {
 //   mini     MINI: the MINI box, the 6WA layout (a MINI cluster is not a 6WB), the terminal and copies as detected
 //   hud_only BMW 6WB cluster with a windscreen HUD, drawn on the HUD (82/02) alone (1.5.0, issue #1: an F06 owner wanted HUD only or
 //            6WB only, as the car itself switches between them); the 6WB layout, no copies
-enum { kCarAuto = 0, kCar6wa, kCar6wb, kCar6wbHud, kCarMini, kCarHudOnly };
+enum {
+  kCarAuto = 0,
+  kCar6wa,
+  kCar6wb,
+  kCar6wbHud,
+  kCarMini,
+  kCarHudOnly
+};
 int g_car = kCarAuto;
 const char *carName() {
-  return g_car == kCar6wa ? "BMW 6WA cluster" : g_car == kCar6wb ? "BMW 6WB cluster" : g_car == kCar6wbHud ? "BMW 6WB cluster + HUD"
-       : g_car == kCarMini ? "MINI" : g_car == kCarHudOnly ? "BMW 6WB, HUD only" : "automatic";
+  return g_car == kCar6wa       ? "BMW 6WA cluster"
+         : g_car == kCar6wb     ? "BMW 6WB cluster"
+         : g_car == kCar6wbHud  ? "BMW 6WB cluster + HUD"
+         : g_car == kCarMini    ? "MINI"
+         : g_car == kCarHudOnly ? "BMW 6WB, HUD only"
+                                : "automatic";
 }
 void readCar() {
   char w[12];
@@ -913,6 +955,41 @@ void chooseBox() {
       g_hide[g_nHide++] = (u16)hv[i];
   if (g_nHide)
     logf1("CarPlayMenu: HUD: hud_hide: %u handle(s) made invisible on every picture", g_nHide);
+  {
+    u32 sw = 0;
+    g_streetW = readNums("hud_street_width", &sw, 1) == 1 && sw >= 2000 && sw <= 40000 ? sw : kStreetW;
+    if (g_streetW != kStreetW)
+      logf1("CarPlayMenu: HUD: 6WB street line fitted to %u (switch hud_street_width)", g_streetW);
+  }
+  {
+    u32 fv[6];
+    g_streetFmtOn = readNums("hud_street_format", fv, 6) == 6;
+    for (u32 i = 0; i < 6 && g_streetFmtOn; i++)
+      g_streetFmt[i] = (u8)fv[i];
+    if (g_streetFmtOn && g_log) {
+      char m[160];
+      snprintf(m, sizeof m,
+               "CarPlayMenu: HUD: 6WB street text format %u %u %u %u %u %u sent before each street (switch hud_street_format; no "
+               "width fitting)",
+               fv[0], fv[1], fv[2], fv[3], fv[4], fv[5]);
+      g_log(m);
+    }
+  }
+  {  // 1.5.4: the BMW navigation's own text format of an earlier session (fmtSeen keeps it)
+    u32 nv[6];
+    if (readNums("hud_street_format_seen", nv, 6) == 6) {
+      for (u32 i = 0; i < 6; i++)
+        g_navFmt[i] = (u8)nv[i];
+      g_navFmtOn = true;
+      if (g_log) {
+        char m[160];
+        snprintf(m, sizeof m,
+                 "CarPlayMenu: HUD: 6WB street text format %u %u %u %u %u %u kept from the BMW navigation (hud_street_format_seen)",
+                 nv[0], nv[1], nv[2], nv[3], nv[4], nv[5]);
+        g_log(m);
+      }
+    }
+  }
   g_comma = readSwitch("hud_comma", 0, 0);
   if (g_comma && g_log)
     g_log("CarPlayMenu: HUD: the distance's decimal comma sent as it is (switch hud_comma)");
@@ -938,11 +1015,11 @@ struct Box2 {
   int x0, y0, x1, y1;
 };
 Box2 g_box2 = { 88, 12, 144, 82 };
-int g_box2Mode;              // 0 the default, 1 hud_box_2, 2 hud_box_2 "full" (no change), 3 fitted to 82/02's answer
-volatile u16 g_mw, g_mh;     // 82/02's picture buffer size (its ImageGetSize answer)
-volatile int g_box2Due;      // the box is worked out again (a new answer) before the next copy
-bool g_mirrorAsked;          // the size question went to 82/02 this session
-const u8 kFill = 4;  // the BMW navigation's colour on 6WA, F54 and 6WB alike (JayJay's 6WB recording: 21B 04 / 0A)
+int g_box2Mode;           // 0 the default, 1 hud_box_2, 2 hud_box_2 "full" (no change), 3 fitted to 82/02's answer
+volatile u16 g_mw, g_mh;  // 82/02's picture buffer size (its ImageGetSize answer)
+volatile int g_box2Due;   // the box is worked out again (a new answer) before the next copy
+bool g_mirrorAsked;       // the size question went to 82/02 this session
+const u8 kFill = 4;       // the BMW navigation's colour on 6WA, F54 and 6WB alike (JayJay's 6WB recording: 21B 04 / 0A)
 // 6WB: texts in ISO-8859-15 (encoding 01, as verified there; the big distance font has no comma) and the picture moved from the 6WA
 // box (70,20)-(170,120) into the plane, centred on x 116 like JayJay's arrows: (66,40)-(166,140) of 221 x 158
 bool g_6wb;
@@ -1006,8 +1083,8 @@ void logBox2(const char *why) {
   if (g_box2Mode == 2)
     snprintf(m, sizeof m, "CarPlayMenu: HUD: copies' picture as on the cluster (%s)", why);
   else
-    snprintf(m, sizeof m, "CarPlayMenu: HUD: copies' picture box (%d,%d)-(%d,%d) of the plane (%s)", g_box2.x0, g_box2.y0, g_box2.x1,
-             g_box2.y1, why);
+    snprintf(m, sizeof m, "CarPlayMenu: HUD: copies' picture box (%d,%d)-(%d,%d) of the plane (%s)", g_box2.x0, g_box2.y0,
+             g_box2.x1, g_box2.y1, why);
   if (g_log)
     g_log(m);
 }
@@ -1170,18 +1247,23 @@ bool switchVis(u16 hide, u16 show) {
 // string type). kEncWide16 first (the 6WA's and the MINI's own coding, which showed Cyrillic there), then kEncWide8 if the cluster
 // refuses that, then kEncLatin (only what ISO-8859-15 has; the rest left out, never '?'). Latin-only texts keep 01, JayJay's
 // verified 6WB coding. Switch hud_text_enc: "auto" (default), "utf16", "utf8", "latin" (fixed, no fallback).
-enum { kEncWide16 = 0, kEncWide8 = 1, kEncLatin = 2 };
+enum {
+  kEncWide16 = 0,
+  kEncWide8 = 1,
+  kEncLatin = 2
+};
 // 1.3.11 (st1ng issue #27, Korea): Hangul. A cluster or HUD without Hangul in its font may refuse the text or draw nothing. If a
 // text with Hangul is refused (within 3 s), the texts go again with Hangul romanized (Revised Romanization, syllable by syllable,
 // without the sound changes between syllables; each word capitalised: 강남대로 -> Gangnamdaero). hud_text_enc "roman" always.
-volatile int g_roman;        // Hangul romanized
-volatile u32 g_hangulMs;     // when the last text with Hangul went out unromanized
+volatile int g_roman;     // Hangul romanized
+volatile u32 g_hangulMs;  // when the last text with Hangul went out unromanized
 // one Hangul syllable (U+AC00..U+D7A3) in Latin letters, into o (at least 8 bytes); its length. Divisions by constants only.
 u32 romanSyllable(u32 c, char *o) {
-  static const char *const kL[19] = { "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h" };
-  static const char *const kV[21] = { "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae",
-                                      "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i" };
-  static const char *const kT[28] = { "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "l", "l", "l", "l",
+  static const char *const kL[19] = { "g",  "kk", "n", "d",  "tt", "r", "m", "b", "pp", "s",
+                                      "ss", "",   "j", "jj", "ch", "k", "t", "p", "h" };
+  static const char *const kV[21] = { "a",  "ae", "ya", "yae", "eo", "e",  "yeo", "ye", "o",  "wa", "wae",
+                                      "oe", "yo", "u",  "wo",  "we", "wi", "yu",  "eu", "ui", "i" };
+  static const char *const kT[28] = { "",  "k", "k", "k", "n", "n", "n", "t",  "l", "k", "l", "l", "l", "l",
                                       "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t" };
   u32 x = c - 0xac00, t = x % 28, v = (x / 28) % 21, l = x / 588, n = 0;
   for (const char *p = kL[l]; *p; p++)
@@ -1195,10 +1277,10 @@ u32 romanSyllable(u32 c, char *o) {
 inline bool isHangul(u32 c) {
   return c >= 0xac00 && c <= 0xd7a3;
 }
-volatile int g_encStep;      // auto: the coding a wide text is tried in now
-int g_encFixed = -1;         // hud_text_enc: the coding fixed (-1: auto)
-volatile u32 g_wideMs;       // when the last 6WB text in a wide coding went out (a refusal within 3 s is taken for it)
-volatile int g_textRedo;     // a wide text was refused: the texts again in the next coding (worker)
+volatile int g_encStep;   // auto: the coding a wide text is tried in now
+int g_encFixed = -1;      // hud_text_enc: the coding fixed (-1: auto)
+volatile u32 g_wideMs;    // when the last 6WB text in a wide coding went out (a refusal within 3 s is taken for it)
+volatile int g_textRedo;  // a wide text was refused: the texts again in the next coding (worker)
 // a word at the start of a switch file (no strncmp in the plugin's build)
 bool wordIs(const char *b, const char *w) {
   for (; *w; b++, w++)
@@ -1286,6 +1368,35 @@ bool setText(u16 h, const char *s) {
   // coding hud_text_enc / the fallback gives (1.3.9, issue #26)
   u32 cp[32], k = 0;
   bool latin = true;
+  char fit[128];
+  if (g_6wb && h == hStreet) {
+    // a text format first (0x211), the street as it comes: the tester's (hud_street_format), else the one the BMW navigation set on
+    // this field (1.5.4, issues #73 / #81: the field's alignment and width are that call's, the factory's own left-aligned wide
+    // line is what it leaves), unless the cluster refused ours twice
+    const volatile u8 *fm = g_streetFmtOn ? g_streetFmt : g_navFmtOn && g_fmtRefused < 2 ? g_navFmt : 0;
+    if (fm) {
+      u8 f[8];
+      be16(f, h);
+      for (u32 i = 0; i < 6; i++)
+        f[2 + i] = fm[i];
+      if (g_fmtSaid != (g_streetFmtOn ? 1 : 2)) {
+        g_fmtSaid = g_streetFmtOn ? 1 : 2;
+        if (g_streetFmtOn)
+          ;  // logged when the switch was read
+        else if (g_log) {
+          char m[160];
+          snprintf(m, sizeof m,
+                   "CarPlayMenu: HUD: 6WB street text format %u %u %u %u %u %u (the BMW navigation's) sent before each street",
+                   (u32)fm[0], (u32)fm[1], (u32)fm[2], (u32)fm[3], (u32)fm[4], (u32)fm[5]);
+          g_log(m);
+        }
+      }
+      call(kTextFormat, f, 8);
+    } else {  // 1.5.4: fitted to the 6WB's street field by width, never cut at its left edge (issue #73)
+      textfit::fitRoad(s, fit, sizeof fit, g_streetW);
+      s = fit;
+    }
+  }
   const u8 *q = (const u8 *)s;
   while (*q && k < 32) {
     u32 c = *q++, more = 0;
@@ -1426,7 +1537,8 @@ bool polygon(u16 h, u16 idx, const Pt *p, u32 k, bool whole = false) {
 
 // ---- guidance state (librghook's file) --------------------------------------------------------------------------------------------
 struct Guide {
-  bool active, hold, arrived;  // arrived: route state 2 (1.4.6: the only state 0..6 that ends a picture at once besides a gap's end)
+  bool active, hold,
+      arrived;  // arrived: route state 2 (1.4.6: the only state 0..6 that ends a picture at once besides a gap's end)
   u32 type, index, dist, step, units, side, jtype, nang, nl;
   int angle, ang[8];
   char distS[24], road[96];
@@ -1675,8 +1787,9 @@ void drawPicture(u16 buf, const Guide &g, u32 level, bool high) {
     applyFill(s, level);
   addLanes(s, g.lanes, g.nl, g.side == 1);  // the iPhone's lanes under the arrow, while it shows them
   callH(kRemoveAll, buf);
-  callHB(kSetLineWidth, buf, g_6wb && g_outline ? 6 : 0);  // 6WB hud_outline: the outlines (polygon); JayJay: 6 looks right, 0x16 far too thick
-  callHB(kSetFillColor, buf, kFill);          // as the BMW navigation does
+  callHB(kSetLineWidth, buf,
+         g_6wb && g_outline ? 6 : 0);  // 6WB hud_outline: the outlines (polygon); JayJay: 6 looks right, 0x16 far too thick
+  callHB(kSetFillColor, buf, kFill);   // as the BMW navigation does
   u32 tone = 0;
   if (g_concave) {  // whole polygons (always, unless the test switch hud_convex)
     mergePieces(s, g_polys);
@@ -1881,8 +1994,8 @@ void textOverride() {
   if (readNums("hud_text_handles", th, 3) == 3 && th[0] < 0x100 && th[1] < 0x100 && th[2] < 0x100) {
     for (int i = 0; i < 3; i++)
       if (g_6wb && th[i] && th[i] < 0x17) {
-        logf1("CarPlayMenu: HUD: hud_text_handles %u %u %u ignored: 6WA instances on a 6WB (texts on 0x1a 0x1b 0x1c; delete it)", th[0],
-              th[1], th[2]);
+        logf1("CarPlayMenu: HUD: hud_text_handles %u %u %u ignored: 6WA instances on a 6WB (texts on 0x1a 0x1b 0x1c; delete it)",
+              th[0], th[1], th[2]);
         return;
       }
     hStreet = (u16)th[0];
@@ -1908,11 +2021,11 @@ void textOverride() {
 // different handles answered within 500 ms are a maneuver's texts in the order street, distance, unit, taken (learnTexts) once the
 // middle one is also the one answered most, only while our own texts are refused (2 refusals) and the navigation uses exactly three
 // text handles. Never on a 6WB, over hud_text_handles or over a set-up's map. Kept in hud_texts_seen for the next sessions.
-u16 g_tsH[8];               // the navigation's text handles, first seen first
-u32 g_tsCnt[8], g_tsK;      // how often each was answered; how many (9: more than 8)
-u16 g_tsLast[3];            // the last three answers and when
+u16 g_tsH[8];           // the navigation's text handles, first seen first
+u32 g_tsCnt[8], g_tsK;  // how often each was answered; how many (9: more than 8)
+u16 g_tsLast[3];        // the last three answers and when
 u32 g_tsLastMs[3], g_tsLastN;
-u16 g_tsOrder[3];           // the last burst: three different handles within 500 ms
+u16 g_tsOrder[3];  // the last burst: three different handles within 500 ms
 bool g_tsBurst, g_tsSaid;
 void textSeen(u16 h, u32 now) {
   u32 i = 0;
@@ -1954,8 +2067,8 @@ bool learnTexts() {
   if (!clear || g_tsH[best] != g_tsOrder[1]) {
     if (!g_tsSaid) {
       g_tsSaid = true;
-      logf1("CarPlayMenu: HUD: the navigation's texts on %u %u %u, the one updated most is not the middle one: not taken", g_tsOrder[0],
-            g_tsOrder[1], g_tsOrder[2]);
+      logf1("CarPlayMenu: HUD: the navigation's texts on %u %u %u, the one updated most is not the middle one: not taken",
+            g_tsOrder[0], g_tsOrder[1], g_tsOrder[2]);
     }
     return false;
   }
@@ -1971,8 +2084,54 @@ bool learnTexts() {
     (void)w;
     close(fd);
   }
-  logf1("CarPlayMenu: HUD: texts on street %u, distance %u, unit %u (learnt from the BMW navigation's texts; kept in hud_texts_seen)",
-        hStreet, hDist, hUnit);
+  logf1(
+      "CarPlayMenu: HUD: texts on street %u, distance %u, unit %u (learnt from the BMW navigation's texts; kept in hud_texts_seen)",
+      hStreet, hDist, hUnit);
+  return true;
+}
+// ---- the BMW navigation's text format on the 6WB's street handle (1.5.4, issues #73 / #81) ----------------------------------------
+// The street field is right-aligned and cuts a long name off at its left edge (#73), or shows 11 or 12 letters (#81). After the BMW
+// navigation has guided and its HUD-navigation setting was switched off and on, the same field shows the whole name, left-aligned
+// (#81): a state the navigation leaves on the field, so very likely its KOMBITextareaSetFormat (0x211: offset, background colour, text
+// colour, font, alignment, word wrap). Its bytes are not published; the navigation's own call on the street handle is noted (fmtSeen,
+// from the receive path), kept in hud_street_format_seen for the next sessions (mm-ipod starts long after the navigation), and sent
+// before every street text of ours (setText). The cluster's refusal twice puts the width fitting back.
+void fmtSeen(u16 h, const u8 *six) {
+  if (!g_6wb || h != hStreet)
+    return;
+  bool same = g_navFmtOn;
+  for (u32 i = 0; i < 6 && same; i++)
+    same = g_navFmt[i] == six[i];
+  if (same)
+    return;
+  for (u32 i = 0; i < 6; i++)
+    g_navFmt[i] = six[i];
+  g_navFmtOn = true;
+  g_navFmtSave = true;
+  g_fmtRefused = 0;
+  g_fmtSaid = 0;
+  if (g_log) {
+    char m[160];
+    snprintf(m, sizeof m,
+             "CarPlayMenu: HUD: the BMW navigation set the street's text format %u %u %u %u %u %u (kept in hud_street_format_seen)",
+             (u32)six[0], (u32)six[1], (u32)six[2], (u32)six[3], (u32)six[4], (u32)six[5]);
+    g_log(m);
+  }
+}
+// true = a new format was noted (the worker keeps it and draws again)
+bool fmtKeep() {
+  if (!g_navFmtSave)
+    return false;
+  g_navFmtSave = false;
+  char t[40];
+  int n = snprintf(t, sizeof t, "%u %u %u %u %u %u\n", (u32)g_navFmt[0], (u32)g_navFmt[1], (u32)g_navFmt[2], (u32)g_navFmt[3],
+                   (u32)g_navFmt[4], (u32)g_navFmt[5]);
+  int fd = open(HUD_SWITCHES "hud_street_format_seen", 0x301 /* O_WRONLY | O_CREAT | O_TRUNC */, 0644);
+  if (fd >= 0) {
+    long w = write(fd, t, (unsigned long)n);
+    (void)w;
+    close(fd);
+  }
   return true;
 }
 bool g_measureDue = true;  // the picture buffer's size is to be asked (at start, and after the handles changed)
@@ -2038,10 +2197,12 @@ void mirror6wb() {
     return;
   g_mirror = 1;
   if (g_mmapKnown)
-    logf1("CarPlayMenu: HUD: 6WB: copies to HUDTerminal 82/%02x at device %04x with its set-up's handles (hud_inst \"%u\" stops them)",
+    logf1("CarPlayMenu: HUD: 6WB: copies to HUDTerminal 82/%02x at device %04x with its set-up's handles (hud_inst \"%u\" stops "
+          "them)",
           instOf(1 - sl), g_hostOf[1 - sl], g_inst);
   else
-    logf1("CarPlayMenu: HUD: 6WB: copies to HUDTerminal 82/%02x at device %04x with the same 6WB handles (hud_inst \"%u\" stops them)",
+    logf1("CarPlayMenu: HUD: 6WB: copies to HUDTerminal 82/%02x at device %04x with the same 6WB handles (hud_inst \"%u\" stops "
+          "them)",
           instOf(1 - sl), g_hostOf[1 - sl], g_inst);
 }
 void use6wb(const char *why) {
@@ -2130,9 +2291,10 @@ void detectLayout() {
   } else {
     g_layoutGuess = !g_mapKnown;
     if (g_log)
-      g_log(g_mapKnown ? "CarPlayMenu: HUD: cluster layout not answered: the set-up's handles"
-                       : "CarPlayMenu: HUD: cluster layout not answered: the 6WA profile for now (asked again; a 6WB if the cluster "
-                         "refuses the 6WA handles)");
+      g_log(g_mapKnown
+                ? "CarPlayMenu: HUD: cluster layout not answered: the set-up's handles"
+                : "CarPlayMenu: HUD: cluster layout not answered: the 6WA profile for now (asked again; a 6WB if the cluster "
+                  "refuses the 6WA handles)");
   }
 }
 // The size question unanswered: asked again every 10 s, 6 times (instances the navigation creates later, or a cluster slow to answer
@@ -2324,7 +2486,7 @@ void *worker(void *) {
       probed = true;
       initTerminal();
     }
-    takeLearnt();  // the navigation's set-up, if it came since
+    takeLearnt();                                                                     // the navigation's set-up, if it came since
     if (g_mirror && g_6wb && !g_mirrorAsked && g_box2Mode != 1 && g_box2Mode != 2) {  // 1.3.9: the copies' box from 82/02's size
       g_mirrorAsked = true;
       askMirrorSize();
@@ -2336,6 +2498,8 @@ void *worker(void *) {
       redrawSoon();
     }
     if (learnTexts())  // the navigation's own text handles (1.5.0, issue #28)
+      redrawSoon();
+    if (fmtKeep() && g_6wb)  // the navigation's own street text format (1.5.4)
       redrawSoon();
     if (g_firstMs && nowMs() - g_firstMs > 3000) {  // the first picture's answers (1.3.2): whether the cluster takes our calls
       g_firstMs = 0;
@@ -2466,8 +2630,9 @@ void *worker(void *) {
       }
       g_level = level;
       if (newMan && (first || verbose()) && g.roadFrom == 3 && g_log)
-        g_log(g_streetDesc ? "CarPlayMenu: HUD: no street from the iPhone (maneuver_road, current_road and maneuver_description empty)"
-                           : "CarPlayMenu: HUD: no street from the iPhone (maneuver_road and current_road empty)");
+        g_log(g_streetDesc
+                  ? "CarPlayMenu: HUD: no street from the iPhone (maneuver_road, current_road and maneuver_description empty)"
+                  : "CarPlayMenu: HUD: no street from the iPhone (maneuver_road and current_road empty)");
       if (newMan && (first || verbose()) && g.roadFrom == 2 && g_log)
         g_log("CarPlayMenu: HUD: no road name from the iPhone: the street line shows the maneuver's description");
       if (newMan && (first || verbose()))

@@ -57,6 +57,7 @@ was found in the car, and the rules for changing it. README.md is the short user
 | `docs/HUD_COLOURS.md`, `tools/hud_colours.py`, `docs/hud-colours.svg` | The colour every cluster and HUD draws for each fill index, day and night, read from their firmware (`python3 tools/hud_colours.py` writes the chart). Check a colour change there first. |
 | `tools/hud_probe.sh`, `tools/hud_sim.sh` | Run on the head unit: probe the cluster's HUDTerminal through the test channel (surfaces, bar, polygons, colours); a pretend CarPlay route for the HUD effects. |
 | `.claude/skills/` | Skills for agents: `hmi-menu` (menu rows; `check_menu.py` checks XML, texts and handlers agree) and `hud-glyphs` (glyph generation and the pictures; `preview.py` renders them to SVG). |
+| `src/textfit.h` | A street fitted to a text field by its width (Helvetica advances, USPS short forms, trailing words, a cut): used by `kombi.h` (the KOMBI's HUD field) and `hud.h` (the 6WB's street line, 1.5.4). Freestanding, no dependencies. |
 | `src/kombi.h` | Directions on an Ethernet KOMBI: SOME/IP 0xB006 graph, client, display state machine (NBT-AAD port). |
 | `src/kombitemplate.h` | NBT-AAD's captured factory route graph, unchanged: do not edit or format. |
 | `src/rghook.c` | `librghook.so`, preloaded into mm-ipod: iAP2 route guidance (identification patch, decode, routeguidance file). |
@@ -614,6 +615,36 @@ double buffers. The HUD shows what the cluster's guidance shows. `hud.h` does th
     libsocket.so.3 at run time. After an acknowledgement (or a send without one) it waits CPREBOOT_WAIT (15) s, then sysmgr_reboot as
     before. Without CPREBOOT_HSFZ (the installer's restart) libcpreboot.so does what it did. Why: the 1.4.1 button's sysmgr_reboot
     from the HMI's child did not restart the unit in the car; the app's ECU reset is acknowledged by the unit itself.
+  - **The 6WB's street line is fitted by width** (1.5.4, issue #73: a BMW 6WB showed "aalsesteenweg" for "Paalsesteenweg", and long
+    names on a highway the same; photo): the cluster's street text is right-aligned and cuts what does not fit off at its **left**
+    edge, so a wide name lost its first letters; names of up to about 13 letters showed whole. `setText` fits the street of a 6WB
+    (`g_6wb`, the street handle only) with `textfit::fitRoad` (the KOMBI's: USPS short forms, trailing words dropped, then the end
+    cut) into `kStreetW` 6800 (1/1000 em of Helvetica's advances; "aalsesteenweg" 6670 was shown whole, "Paalsesteenweg" 7337 was
+    not; the cluster's own font is not Helvetica, so this is one car's estimate: unverified in a car). Test switch `hud_street_width`
+    (2000..40000, the same unit) sets another. A name of one long word is cut at its end ("Paalsesteenwe"). Not on a 6WA or MINI
+    (no report there). Romanized Hangul is fitted before it is romanized, so it can come out wider. `tests/test_hud_6wb_path.py`.
+  - **Text format (0x211, test switch `hud_street_format`, 1.5.4)**: `KOMBITextareaSetFormat` takes six u8 after the handle. The
+    BMW navigation's own trace line names them: offset, background colour, text colour, font, alignment, word wrap (the values it
+    sends are not known; the navigation sends the call, we never did, which is the leading explanation of the 6WB street field's
+    default, right-aligned and cut at its left edge). The switch holds six numbers ("0 1 5 0 2 0"); with it, a 6WB sends the call
+    on the street handle before each street text and the street is not fitted by width. Taken / refused is logged ("text format
+    (0x211) taken / refused", with `debug_log`). A MINI F54 refused every value on its Tf2 text handle (0x0d; the sixth byte for
+    all values), which does not say what a 6WB does. Unverified on a 6WB: which byte is the alignment and its values (try 0, 1, 2).
+  - **The navigation's own format, learnt and replayed** (1.5.4, issues #73 and #81): #81 (BMW F33, 6WB + windscreen HUD, 2211-490
+    Build 13) shows ~11 letters in the street field, and its owner found that after the BMW navigation has guided and its
+    "navigation on the HUD" setting was switched off and on, CarPlay's street on the same handle 0x1a shows the whole name,
+    left-aligned (`hud-probe` surfaces unchanged: a state on the field, not geometry). That is what a text format (0x211) the
+    navigation sent would leave. Its bytes are not published, so `fmtSeen` (receive path) notes the navigation's own 0x211 request on
+    the street handle (`hStreet`, a 6WB only, 8 bytes, not one of ours by `isOurs`), `fmtKeep` (worker) writes it to
+    `hud_street_format_seen` (six decimal numbers; kept by the turn-by-turn update like the other `hud_*` files; mm-ipod starts long
+    after the navigation, so the next session reads it in `chooseBox`), and `setText` sends it before every street text, with the
+    street not fitted by width. Order: the test switch `hud_street_format` first, then the navigation's, then the fitting. If the
+    cluster refuses our 0x211 twice (`g_fmtRefused`) the fitting is back until a new format is noted. Logged: "the BMW navigation set
+    the street's text format ..." (with `debug_log`), "... kept from the BMW navigation (hud_street_format_seen)", "... sent before
+    each street". Needs one drive with the BMW navigation guiding while CarPlay is connected (HUD debug log on shows its calls), or
+    the file written by hand. Emulation (HMIEmu, the 6WB cluster units 004_000_002 and 007_000_001): the firmware draws the street in
+    the NBT instance set (centred, a wider name cut at its right, not the cars' right-aligned left cut) and never answered a 0x211 or
+    C03 of any length, so the bytes' meaning is unverified. Tests: `tests/test_hud_6wb_path.py`.
   - **Street line and Hangul** (1.3.11, st1ng issue #27, 1903 in Korea; #25): `readGuide` fills the street from maneuver_road,
     then current_road, then maneuver_description (`Guide::roadFrom` 0..3, logged); `hud_street` `road` turns the description off.
     A SetText with Hangul refused within 3 s sets `g_roman` and redraws with Hangul romanized (`romanSyllable`, Revised Romanization
@@ -830,7 +861,7 @@ display layer does; it is now fitted to the HUD's width, `fitRoad` below).
     <=60 half, <=120 normal, <=170 tight, else U-turn. A lane without a direction, or more than 8 lanes, means no lane row.
   - Distance: the number and unit from the iPhone's text ("450 m"), else whole metres, "0 m" with nothing (with "-" the cluster
     showed "-m").
-  - Street (`fitRoad`, **1.3.5**): fitted by **width**, not count. The KOMBI takes one text for the cluster and the windscreen HUD
+  - Street (`fitRoad`, now `textfit.h`, **1.3.5**): fitted by **width**, not count. The KOMBI takes one text for the cluster and the windscreen HUD
     (`TextResource`: a language tag and UTF-16, no font, size or HUD text), and the HUD's field cuts the end off at its right edge
     (ghackt, J29 / A90: 40 characters in 1.2.9; 22 in 1.3.3, with `Exit 104  ...` lines up to 16.7 digits wide, still cut off). The
     field's width is not published anywhere we found (BMW TSB B621016: the HUD "can only show a certain number of text characters";
@@ -1095,8 +1126,8 @@ built and checked against the package's layouts only, **untested in a car** (nor
 | `/var/opt/hmi/data/rw/Plugins/CarPlayMenu/` | the plugin (= `/fs/sda1/opt/hmi/data/ID5/Plugins/CarPlayMenu` at boot) |
 | `/var/opt/hmi/data/rw/carplaymenu/` | switches; the generated `Spec_State_Merged.pbw` (MINI) or `Spec_State_Merged-common.pbw` (BMW), `carplay.ini`, `carplay-conn.ini`; the wrappers `mm-ipod` and `Connectivity`; `bin/` copies of the originals; `cluster`; `boot_pending`, `boot_strikes`, `safe_mode`; `menu_v2` |
 | switch files | `fullscreen`, `remap_knob`, `remap_touchpad`, `tap_click`, `two_finger`, `touchpad_mm`, `knob_zoom`, `hud_guidance`, `hud_fill`, `hud_blink`, `hud_colour`, `hud_debug`, `hud_car` |
-| kept by the plugin / installer | `hud_handles`, `hud_handles_2` (the navigation's set-up), `hud_texts_seen` (its text fields, 1.5.0), `idrive6` (the HUD-only install on iDrive 6, 1.5.0), `carplay-conn.ours` (the HUD-only menu wrote `carplay-conn.ini`, 1.5.0), `cluster` |
-| test switches | `fullscreen_ini`, `no_pinch`, `knob_nudge`, `knob_repeat`, `no_knob_repeat`, `zoom_reverse`, `touchpad_tilts`, `media_gestures`, `touch_log`, `ctl_log`, `hud_box_6wa`, `hud_box`, `hud_comma`, `hud_inst`, `hud_text`, `hud_text_enc`, `hud_text_handles`, `hud_box_2`, `hud_street`, `hud_car`, `hud_mono`, `hud_convex`, `hud_outline`, `hud_profile`, `hud_colours`, `keep_start_marker`, `screen_size`, `zoom_at`, `kombi_road_max`, `kombi_road_ruler` |
+| kept by the plugin / installer | `hud_handles`, `hud_handles_2` (the navigation's set-up), `hud_street_format_seen` (the navigation's street text format, 1.5.4), `hud_texts_seen` (its text fields, 1.5.0), `idrive6` (the HUD-only install on iDrive 6, 1.5.0), `carplay-conn.ours` (the HUD-only menu wrote `carplay-conn.ini`, 1.5.0), `cluster` |
+| test switches | `fullscreen_ini`, `no_pinch`, `knob_nudge`, `knob_repeat`, `no_knob_repeat`, `zoom_reverse`, `touchpad_tilts`, `media_gestures`, `touch_log`, `ctl_log`, `hud_box_6wa`, `hud_box`, `hud_comma`, `hud_inst`, `hud_text`, `hud_text_enc`, `hud_text_handles`, `hud_box_2`, `hud_street`, `hud_street_width`, `hud_street_format`, `hud_car`, `hud_mono`, `hud_convex`, `hud_outline`, `hud_profile`, `hud_colours`, `keep_start_marker`, `screen_size`, `zoom_at`, `kombi_road_max`, `kombi_road_ruler` |
 | `/dev/shmem/carplaymenu-knob`, `-pad` | plugin -> libcppinch: directions, both touchpad fingers |
 | `/dev/shmem/carplaymenu-hudcmd` | the HUDTerminal test channel |
 | `/dev/shmem/carplaymenu-kombi.shown`, `-most.shown` | markers: the pid of the mm-ipod with an arrow shown |
@@ -1123,7 +1154,7 @@ as an argument (macOS's sh brace-expands it inside `-c`).
 | `test_hud_shapes.py` | every maneuver picture: convex pieces inside the box, roundabout details, mirroring, lanes; with `MAPBOX_STYLEKIT` set, that `hudglyphs.h` is what the generator makes |
 | `test_hud_handles.py` | `hudhandles.h`: the F54's own set-up gives 1..6 and bar 0x16, another numbering its own, frames 11-13, the kept file's text |
 | `test_hud_init.py` | `hud.h` built for the Mac with the DSI stream stubbed: handles learnt per terminal and drawn on, copies to 82/02 with its handles, the bar hidden, `hud_hide` and C04 on one terminal only, the box fitted to `ImageGetSize` answers, the comma and typographic characters in texts, day / night and `hud_colour_day` |
-| `test_hud_6wb_path.py` | 1.3.2 on a fake 6WB cluster: the size question with transmission 4 finds it; unanswered = a guess asked again; refused 6WA handles switch to 6WB; the plane shown with SetVisibility; a burst of 4 picture calls in 3 s is the BMW navigation, single calls now and then never are; our own calls coming back with 0x2000 are recognised over more than 32 calls; 1.5.2 (#54): filled polygons only and line width 0, outlines with `hud_outline` |
+| `test_hud_6wb_path.py` | 1.3.2 on a fake 6WB cluster: the size question with transmission 4 finds it; unanswered = a guess asked again; refused 6WA handles switch to 6WB; the plane shown with SetVisibility; a burst of 4 picture calls in 3 s is the BMW navigation, single calls now and then never are; our own calls coming back with 0x2000 are recognised over more than 32 calls; 1.5.2 (#54): filled polygons only and line width 0, outlines with `hud_outline`; 1.5.4 (#73, #81): the 6WB street fitted by width (`hud_street_width`), not on a 6WA; the navigation's 0x211 on the street handle learnt, kept in `hud_street_format_seen`, sent before our streets (not for other handles, a 6WA or our own call; the switch goes first; refused twice = fitting again) |
 | `test_hud_brand_6wb.py` | on `test_hud_init.py`'s harness, what 1.2.11 / 1.2.12 added: the picture box by `HMI_BRAND` (02 MINI, others the 6WA box, unset or odd values the layout), `hud_text_handles` on a 6WB (6WA handles ignored, its own taken; the F25 set still taken on a 6WA), the 6WB picture through `toWide` |
 | `test_rghook_lanes.py` | `rghook.c` lane decoding into the routeguidance file; lane sets and maneuvers kept by index on a long route, the store full |
 | `test_rghook_link.py` | `rghook.c`'s `read()` / `write()` on a socket pair: the driver gets the stream in order with every route-guidance packet replaced, for reads down to 9 bytes and chunks down to 1; one longer than the hold buffer goes on as it is; packets written in pieces (header alone, header cut, 1-byte writes) and short transport writes leave renumbered and whole |
