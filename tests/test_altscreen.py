@@ -62,6 +62,15 @@ int AirPlayReceiverSessionSendCommand(void *ses, const void *req, done_fn done, 
   printf("cmd %s uuid %s url %s session %s main %d\n", txt(CFDictionaryGetValue(req, S("type"))),
          p ? txt(CFDictionaryGetValue(p, S("uuid"))) : "-", p ? txt(CFDictionaryGetValue(p, S("url"))) : "-",
          ses == fake_session ? "ok" : "other", main_done);
+  obj *zd = p ? CFDictionaryGetValue(p, S("zoomDirection")) : 0;
+  if (zd) printf("zoom direction %lld\n", zd->v);
+  for (int i = 0; p && i < p->n; i++) {
+    obj *k = p->k[i], *v = p->x[i];
+    if (!strcmp(k->s, "uuid") || !strcmp(k->s, "url") || !strcmp(k->s, "zoomDirection")) continue;
+    if (v->t == T_NUM) printf("param %s %lld\n", k->s, v->v);
+    else if (v->t == T_STR) printf("param %s %s\n", k->s, v->s);
+    else printf("param %s other\n", k->s);
+  }
   fflush(stdout);
   if (send_fail > 0) { send_fail--; return -6709; }
   obj *r = CFDictionaryCreateMutable(0, 0, 0, 0);
@@ -125,6 +134,16 @@ int open(const char *p, int fl, ...) {
     fm = (fl & 3) | (fl & 8 ? O_APPEND : 0) | (fl & 0x100 ? O_CREAT : 0) | (fl & 0x200 ? O_TRUNC : 0);
   } else fm = fl;
   return real(p, fm, mode);
+}
+/* the same redirection for unlink (the command file and the keyframe request are removed after reading) */
+int unlink(const char *p) {
+  static int (*real)(const char *);
+  if (!real) real = (int (*)(const char *))dlsym(RTLD_NEXT, "unlink");
+  char q[1024];
+  const char *sh = "/dev/shmem/", *sw = "/var/opt/hmi/data/rw/carplaymenu/";
+  if (!strncmp(p, sh, strlen(sh))) { snprintf(q, sizeof q, "%s/%s", dir, p + strlen(sh)); p = q; }
+  else if (!strncmp(p, sw, strlen(sw))) { snprintf(q, sizeof q, "%s/sw/%s", dir, p + strlen(sw)); p = q; }
+  return real(p);
 }
 #include <time.h>
 /* pinch.c's now_ms asks for QNX's CLOCK_MONOTONIC, 2 (on the Mac and on Linux another clock or none) */
@@ -204,7 +223,8 @@ int main(int argc, char **argv) {
     if (strstr(opt, "main") && !strstr(opt, "mainfirst")) { resp = 0; printf("main %d\n", setup(ses, mreq, &resp)); }
     if (strstr(opt, "teardown")) { unsigned char d = 0; teardown(ses, dnew(0, 0, 0, 0), 0, &d); printf("teardown %d\n", d); }
     fflush(stdout);
-    if (!port) return 0;
+    if (!port && !strstr(opt, "knob") && !strstr(opt, "cmdfile")) return 0;
+    if (!port) goto knobs; /* "knob" without the probe: no stream 111 to feed */
     const char *w = strstr(opt, "waitcmd");
     if (w)
       for (int i = 0, want = atoi(w + 7) ? atoi(w + 7) : 2; i < 100 && *sends < want; i++) usleep(50000);
@@ -223,6 +243,28 @@ int main(int argc, char **argv) {
     if (strstr(opt, "urlswap")) { /* "urlswap": a new URL in the switch file, as written in the car */
       char up[600]; snprintf(up, sizeof up, "%s/sw/alt_screen_url", dir);
       FILE *u = fopen(up, "w"); fputs("maps:/car/instrumentcluster/instructioncard?showETA=yes&maneuverLayout=\n", u); fclose(u);
+    }
+  knobs:;
+    const char *kn = strstr(opt, "knob"); /* "knob<n>": n knob steps clockwise, then one back (setKnobEvt as the HMI calls it) */
+    if (kn) {
+      int (*knob)(void *, int, int, int, int, int, int) = dlsym(pin, "_ZN18CCarplayServiceMgr10setKnobEvtEbbbiii");
+      int n = atoi(kn + 4), e = 0;
+      void *(*cprop)(void *, unsigned, void *, void *, int *) = dlsym(pin, "AirPlayReceiverSessionPlatformCopyProperty");
+      if (cprop) cprop(ses, 0, S(0, "displays", 0), 0, &e); /* as /info asks for it: the main display's uuid */
+      usleep(100000);
+      for (int i = 0; i < n; i++) printf("knob +1 -> %d\n", knob ? knob(0, 0, 0, 0, 0, 0, 1) : -1);
+      printf("knob -1 -> %d\n", knob ? knob(0, 0, 0, 0, 0, 0, -1) : -1);
+      fflush(stdout);
+    }
+    if (strstr(opt, "cmdfile")) { /* "cmdfile": commands by hand, as tools/car_session.py cpcmd writes them */
+      int e = 0;
+      void *(*cprop)(void *, unsigned, void *, void *, int *) = dlsym(pin, "AirPlayReceiverSessionPlatformCopyProperty");
+      if (cprop) cprop(ses, 0, S(0, "displays", 0), 0, &e);
+      char cp[600]; snprintf(cp, sizeof cp, "%s/cppinch.cmd", dir);
+      FILE *c = fopen(cp, "w");
+      fputs("mapAppearanceUpdate @main appearanceMode=1 appearanceSetting=2\nupdateViewArea @alt viewAreaIndex=1\n"
+            "setLimitedUI limitedUI=true\nsetNightMode nightMode=false\n", c);
+      fclose(c);
     }
     const char *l = strstr(opt, "linger");
     if (l) usleep(atoi(l + 6) * 1000);
@@ -260,6 +302,9 @@ int main(int argc, char **argv) {
     if (t == 111) printf("physical %lld %lld\n", gi(e, S(0, "widthPhysical", 0), &x), gi(e, S(0, "heightPhysical", 0), &x));
     char iu[200]; void *iuo = get(e, S(0, "initialURL", 0));
     if (iuo) { cs(iuo, iu, sizeof iu, 0); printf("initialURL %s\n", iu); }
+    if (t == 111 && get(e, S(0, "uiAppearanceMode", 0)))
+      printf("appearance ui %lld %lld map %lld %lld\n", gi(e, S(0, "uiAppearanceMode", 0), &x), gi(e, S(0, "uiAppearanceSetting", 0), &x),
+             gi(e, S(0, "mapAppearanceMode", 0), &x), gi(e, S(0, "mapAppearanceSetting", 0), &x));
   }
   void *o = prop(0, 0, S(0, "audioFormats", 0), 0, &err);
   char b[64]; cs(o, b, sizeof b, 0); printf("other %s\n", b);
@@ -325,6 +370,13 @@ class AltScreenProbe(unittest.TestCase):
         self.assertIn('setup 0 -6735 calls 2', out, raw)
         self.assertNotIn('altscreen', log)
 
+    def test_second_view_area(self):
+        # alt_view2 "<w> <h> <x> <y>": a second view area on the alternate display, for updateViewArea {viewAreaIndex 1}
+        out, raw, log = run('408 120 2 1 2\n', sw={'alt_view2': '248 116 158 0\n'})
+        self.assertRegex(out, r'display 111 408 120 views 2 safe 408 uuid [0-9a-f-]{36}\n', raw)
+        out, raw, log = run('408 120 2 1 2\n', sw={'alt_view2': '0 116 158 0\n'})  # no width: none
+        self.assertRegex(out, r'display 111 408 120 views 1 ', raw)
+
     def test_defaults_add_the_alternate_display(self):
         out, raw, log = run('')
         self.assertIn('displays 2 err 0', out, raw)
@@ -340,6 +392,25 @@ class AltScreenProbe(unittest.TestCase):
         self.assertIn('altscreen: SETUP session -> 0', log)
         self.assertIn('altscreen: SETUP streams 110 111 (alternate screen) -> -6735', log)
 
+    def test_second_alternate_display_and_a_strip(self):
+        out, raw, log = run('304 44\n', sw={'alt_screen2': '640 480\n'})
+        self.assertIn('displays 3 err 0', out, raw)
+        self.assertIn('display 111 304 44 ', out, raw)                                         # 44 high: allowed (>= 16)
+        self.assertRegex(out, r'display 111 640 480 views 1 safe 640 uuid [0-9a-f-]{35}5\n')  # the second, its own uuid
+        self.assertIn('altscreen: displays: main 1440x540, alternate 304x44 added, second alternate 640x480 (alt_screen2) '
+                      '(3 entries)', log)
+        out, raw, log = run('', sw={'alt_screen2': '640 8\n'})                                # too low: no second one
+        self.assertIn('displays 2 err 0', out, raw)
+
+    def test_source_version_for_the_ultra_check(self):
+        out, raw, log = run('', sw={'cp_source_version': '950.7.1\n'})
+        self.assertIn('altscreen: info: sourceVersion 280.33.8 -> 950.7.1 (cp_source_version: CarPlay Ultra check)', log)
+        self.assertIn('sourceVersion 950.7.1 extendedFeatures audioFormats', log)
+        self.assertIn('ext audioFormats\n', out, raw)                                           # the rest as it was
+        out, raw, log = run('', sw={'cp_source_version': '950;rm\n'})                         # not a version: ignored
+        self.assertNotIn('cp_source_version', log)
+        self.assertIn('sourceVersion 280.33.8 extendedFeatures', log)
+
     def test_numbers_set_size_features_and_main_type(self):
         out, raw, log = run('300 200 1 0\n')
         self.assertIn('display 0 1440 540', out, raw)                                           # main left without a type
@@ -354,6 +425,13 @@ class AltScreenProbe(unittest.TestCase):
         self.assertIn('ext audioFormats\n', out, raw)                                           # extendedFeatures as it was
         self.assertIn('setup 0 -6735 calls 2', out, raw)
         self.assertIn('extendedFeatures 2', log)
+
+    def test_force_hud_black_in_the_display_entry(self):
+        # hud_black: the alternate display described dark (1), always (2), for UI and map, from the start (LIVI info.rs)
+        out, all_, log = run('640 480 2 1\n', sw={'hud_black': '1'})
+        self.assertIn('appearance ui 1 2 map 1 2', out, all_)
+        out, raw, log = run('640 480 2 1\n')
+        self.assertIn('appearance ui 0 0 map 0 0', out, raw)
 
     def test_refuse_111_answers_unsupported_without_the_stock_code(self):
         out, raw, log = run('640 480 2 1 1\n')
@@ -486,6 +564,17 @@ class AltScreenShowUI(unittest.TestCase):
         self.assertRegex(log, r'altscreen: showUI: new keyframe after \d+ ms \(keyframes 0 -> 1, frames 0 -> \d\)')
         self.assertIn('sends 2 retains 1 releases 1', out, all_ + log)              # the session held only while it ran
 
+    def test_force_hud_black_after_showui(self):
+        # "Force HUD black" (hud_black): the alternate display's map and UI asked for the dark appearance, always, after showUI
+        out, all_, log, files = run('640 480 2 1 2 1\n', car_stream(), opt='main waitcmd linger800', sw={'hud_black': '1'})
+        self.assertEqual(self.cmds(out), ['cmd showUI uuid %s url %s session ok main 1' % (UUID, MAP),
+                                          'cmd forceKeyFrame uuid %s url - session ok main 1' % UUID,
+                                          'cmd mapAppearanceUpdate uuid %s url - session ok main 1' % UUID,
+                                          'cmd uiAppearanceUpdate uuid %s url - session ok main 1' % UUID], all_ + log)
+        self.assertEqual(out.count('param appearanceMode 1'), 2, out)
+        self.assertEqual(out.count('param appearanceSetting 2'), 2, out)
+        self.assertIn('altscreen: black: mapAppearanceUpdate @alt appearanceMode=1 appearanceSetting=2 -> 0', log)
+
     def test_showui_when_110_came_before_111(self):
         out, all_, log, files = run('640 480 2 1 2 1 1\n', car_stream(), opt='mainfirst waitcmd linger300')
         self.assertEqual(self.cmds(out), ['cmd showUI uuid %s url %s session ok main 1' % (UUID, MAP),
@@ -555,6 +644,41 @@ class AltScreenShowUI(unittest.TestCase):
                                           'cmd showUI uuid %s url %s session ok main 1' % (UUID, new),
                                           'cmd forceKeyFrame uuid %s url - session ok main 1' % UUID], all_ + log)
         self.assertRegex(log, r'showUI %s: \+2 s: \d+ frames \(\d+ keyframes\), \d+ bytes a second' % re.escape(new))
+
+    def test_rotation_zooms_the_main_map(self):
+        # "Enable rotation as zoom" (knob_zoom): knob steps become changeMapZoomLevel for the MAIN display (its uuid from the stock
+        # displays property), one every 50 ms from the zoom thread; the rotation is not passed on. Without alt_screen: the probe is
+        # not needed for it
+        out, all_, log, files = run(None, car_stream(), opt='main knob3 linger1500', sw={'knob_zoom': '1'})
+        self.assertEqual(out.count('knob +1 -> 1'), 3, all_ + log)
+        zooms = [l for l in out.splitlines() if l.startswith('cmd changeMapZoomLevel')]
+        self.assertEqual(zooms, ['cmd changeMapZoomLevel uuid main-uuid url - session ok main 1'] * 4, all_ + log)
+        self.assertEqual(re.findall(r'zoom direction (\d)', out), ['0', '0', '0', '1'], out)
+        self.assertIn('zoom: main display uuid main-uuid', log)
+        self.assertIn('zoom: changeMapZoomLevel in for main-uuid -> 0 (1)', log)
+        self.assertIn('retains 1 releases 0', out)  # the session held by the zoom thread (no TEARDOWN here)
+
+    def test_commands_by_hand(self):
+        # cp_cmds: each line of /dev/shmem/cppinch.cmd is a command, @main / @alt the displays' uuids, numbers and booleans typed
+        out, all_, log, files = run(None, car_stream(), opt='main cmdfile linger1800', sw={'cp_cmds': '1'})
+        cmds = [l for l in out.splitlines() if l.startswith('cmd ')]
+        self.assertEqual(cmds, ['cmd mapAppearanceUpdate uuid main-uuid url - session ok main 1',
+                                'cmd updateViewArea uuid %s url - session ok main 1' % UUID,
+                                'cmd setLimitedUI uuid - url - session ok main 1',
+                                'cmd setNightMode uuid - url - session ok main 1'], all_ + log)
+        self.assertIn('param appearanceMode 1', out)
+        self.assertIn('param appearanceSetting 2', out)
+        self.assertIn('param viewAreaIndex 1', out)
+        self.assertIn('param limitedUI 1', out)  # a boolean (the stand-in has no CF booleans: 1 / 0)
+        self.assertIn('cmd: updateViewArea @alt viewAreaIndex=1 -> 0', log)
+        self.assertNotIn('cppinch.cmd', [f.name for f in files] if files and hasattr(files[0], 'name') else files)  # removed
+
+    def test_rotation_by_pinch_sends_no_command(self):
+        # zoom_pinch (tester option): the old two-finger pinch path, no changeMapZoomLevel; without knob_zoom nothing is taken
+        for sw in ({'knob_zoom': '1', 'zoom_pinch': '1'}, {}):
+            out, all_, log, files = run(None, car_stream(), opt='main knob2 linger800', sw=sw)
+            self.assertNotIn('changeMapZoomLevel', out, sw)
+            self.assertNotIn('zoom: changeMapZoomLevel ready', log, sw)
 
     def test_without_live_the_url_file_is_read_once(self):
         out, all_, log, files = run('640 480 2 1 2 1 1\n', car_stream(), opt='main waitcmd urlswap linger1500')
