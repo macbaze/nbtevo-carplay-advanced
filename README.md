@@ -144,7 +144,8 @@ clusterhud, so this needs the default `--cluster`.
   - *Turn card in HUD*: the iPhone's own turn card (arrow, distance, street), drawn by the iPhone. This is also meant for apps
     such as Waze, which send no route guidance data.
 - **Map settings**:
-  - *Map size*: the guidance box, or the full HUD. The full HUD works only on older cluster software.
+  - *Map size*: the guidance box, or the full HUD. The full HUD works only on older cluster software. On the MINI digital
+    cluster it sets the map's height (always full width): Normal ends above the mileage row, Full HUD goes down to the bottom edge.
   - *Map scale*: how big the iPhone draws roads and names.
   - *Map detail*: draws a larger map that the head unit shrinks, for finer lines at more work.
   - *Map colours*: 64, 128 or all colours. More colours look smoother but take longer to send.

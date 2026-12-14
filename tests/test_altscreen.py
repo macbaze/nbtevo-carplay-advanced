@@ -40,7 +40,8 @@ void CFDictionarySetValue(void *d, const void *k, const void *v) {
 int CFDictionarySetInt64(void *d, const void *k, long long v) { obj *n = mk(T_NUM); n->v = v; CFDictionarySetValue(d, k, n); return 0; }
 long long CFDictionaryGetInt64(const void *d, const void *k, int *e) {
   obj *n = CFDictionaryGetValue(d, k); if (e) *e = n ? 0 : -1; return n ? n->v : 0; }
-int calls_prop, calls_info, calls_setup, calls_send, send_fail, main_done, retains, releases;
+int calls_prop, calls_info, calls_setup, calls_send, send_fail, main_done, retains, releases, setup110_ms;
+extern int usleep(unsigned);
 char fake_session[64]; /* the session the host program passes; only its retains and releases are counted */
 const void *CFRetain(const void *o) { if (o == fake_session) retains++; return o; }
 void CFRelease(const void *o) { if (o == fake_session) releases++; }
@@ -103,7 +104,8 @@ int AirPlayReceiverSessionSetup(void *s, void *req, void **resp) {
     if (t == 111) return -6735;
     has110 |= t == 110;
   }
-  if (has110) main_done = 1;
+  if (has110) { printf("stock setup 110 begins\n"); fflush(stdout); if (setup110_ms) usleep(setup110_ms * 1000);
+                printf("stock setup 110 ends\n"); fflush(stdout); main_done = 1; }
   return 0; }
 /* the pairing session's key derivation: a fixed key (byte i = i * 7 + 1), whatever the salt */
 int PairingSessionDeriveKey(void *ps, const void *salt, unsigned long sl, const void *info, unsigned long il, unsigned long kl,
@@ -175,8 +177,14 @@ static void *feedReader(void *) {
   return 0;
 }
 __attribute__((visibility("default"))) int cppip_spawn_test(int port) {
-  g_feedPort = port; pthread_t t; pthread_create(&t, 0, feedReader, 0); pthread_detach(t); return 0;
+  g_feedPort = port; pthread_t t; pthread_create(&t, 0, feedReader, 0); pthread_detach(t); return 4242; /* a pid, as spawnle answers */
 }
+/* the main-screen lock's signals to the player: printed, not sent */
+__attribute__((visibility("default"))) int cppip_signal_test(int pid, int sig) {
+  printf("signal %d %s\n", pid, sig == 23 ? "STOP" : sig == 25 ? "CONT" : "other"); fflush(stdout); return 0;
+}
+static setup_fn g_setup; static void *g_ses, *g_mreq;
+static void *mainLater(void *) { void *resp = 0; printf("main %d\n", g_setup(g_ses, g_mreq, &resp)); fflush(stdout); return 0; }
 int main(int argc, char **argv) {
   snprintf(dir, sizeof dir, "%s", argv[3]);
   if (argc > 5 && !strcmp(argv[4], "take")) { /* stream 111 taken: SETUP it, then send argv[5]'s bytes to the port given */
@@ -234,8 +242,20 @@ int main(int argc, char **argv) {
     if (connect(fd, (void *)&a, sizeof a)) { printf("connect failed\n"); return 1; }
     FILE *f = fopen(argv[5], "rb");
     static char buf[1 << 16];
-    size_t n;
-    while ((n = fread(buf, 1, 997, f)) > 0) write(fd, buf, n); /* odd pieces: messages split across reads */
+    size_t n, sent = 0;
+    /* "mainmid": half the bytes, then a SETUP of 110 whose stock call takes 600 ms, the rest sent while it runs (the main-screen lock) */
+    long half = 0; pthread_t mt = 0; int joined = 0;
+    if (strstr(opt, "mainmid")) { fseek(f, 0, SEEK_END); half = ftell(f) / 2; fseek(f, 0, SEEK_SET); }
+    while ((n = fread(buf, 1, 997, f)) > 0) { /* odd pieces: messages split across reads */
+      write(fd, buf, n); sent += n;
+      if (half && sent >= (size_t)half && !mt) {
+        usleep(300000);
+        *(int *)dlsym(conn, "setup110_ms") = 600; g_setup = setup; g_ses = ses; g_mreq = mreq;
+        pthread_create(&mt, 0, mainLater, 0); usleep(100000);
+      }
+      if (mt && !joined && sent >= (size_t)half * 3 / 2) { pthread_join(mt, 0); joined = 1; usleep(100000); } /* the last quarter after it */
+    }
+    if (mt && !joined) pthread_join(mt, 0);
     fclose(f);
     usleep(300000);
     close(fd);
@@ -491,6 +511,55 @@ class AltScreenProbe(unittest.TestCase):
         self.assertTrue(all(u.startswith(b'\x00\x00\x00\x01') for u in units))
         self.assertEqual(sum(1 for u in units if u.startswith(b'\x00\x00\x00\x01' + sps)), 3)
         self.assertEqual(b''.join(units[20:]), files['cluster.h264'])         # the last keyframe group, the same bytes
+
+    def _lock_stream(self):
+        try:
+            import test_altscreen_decode as T
+        except ImportError:
+            from tests import test_altscreen_decode as T
+        if not T.ChaCha20Poly1305 or not shutil.which('ffmpeg'):
+            self.skipTest('needs cryptography and ffmpeg')
+        key = bytes((i * 7 + 1) & 255 for i in range(32))
+        with tempfile.TemporaryDirectory() as d:
+            raw, _, sps, pics = T.stream(d, 60, key=key, gop=10)
+        return raw, sps, pics
+
+    def test_main_screen_setup_stops_the_player_and_holds_stream_111(self):
+        raw, sps, pics = self._lock_stream()
+        out, all_, log, files = run('640 480 2 1 2 1 0\n', raw, pip=True, opt='mainmid')
+        lines = [l for l in out.splitlines() if l.startswith(('signal', 'stock setup 110', 'main '))]
+        # 'mainmid' also has the plain 'main' SETUP right after the take, before the player runs: held without a player
+        self.assertEqual(lines[:3], ['stock setup 110 begins', 'stock setup 110 ends', 'main 0'], all_)
+        self.assertIn('main-screen lock: SETUP 110, no player, stream 111 held', log)
+        self.assertEqual(lines[3:], ['signal 4242 STOP', 'stock setup 110 begins', 'stock setup 110 ends', 'signal 4242 CONT', 'main 0'], all_)
+        self.assertIn('main-screen lock: SETUP 110, player 4242 stopped (0), stream 111 held', log)
+        m = re.search(r'main-screen lock: SETUP 110 -> 0 after (\d+) ms; player 4242 continued \(0\), (\d+) stream-111 messages passed by', log)
+        self.assertTrue(m, log)
+        self.assertGreaterEqual(int(m.group(1)), 590)
+        skipped = int(m.group(2))
+        self.assertGreater(skipped, 0, log)
+        self.assertIn('%d frames decrypted, 0 not' % (len(pics) - skipped), log)   # the nonce counter kept in step: no failures after
+        feed = files['feed.bin']
+        units, at = [], 0
+        while at + 4 <= len(feed):
+            n = int.from_bytes(feed[at:at + 4], 'big')
+            units.append(feed[at + 4:at + 4 + n])
+            at += 4 + n
+        self.assertLess(len(units), len(pics) - skipped)                           # after the lock the feed waited for a keyframe
+        keyunits = [i for i, u in enumerate(units) if u.startswith(b'\x00\x00\x00\x01' + sps)]
+        self.assertGreaterEqual(len(keyunits), 2)
+        self.assertEqual(len(units) - keyunits[-1], len(pics) % 10 or 10)           # the last group whole, from its keyframe
+
+    def test_main_screen_lock_off_with_no_main_lock(self):
+        raw, sps, pics = self._lock_stream()
+        out, all_, log, files = run('640 480 2 1 2 1 0\n', raw, pip=True, opt='mainmid', sw={'no_main_lock': ''})
+        self.assertNotIn('signal 4242', out, all_)
+        self.assertIn('main-screen lock: off (no_main_lock)', log)
+        self.assertIn('%d frames decrypted, 0 not' % len(pics), log)
+
+    def test_main_screen_setup_without_stream_111_is_left_alone(self):
+        out, all_, log = run('640 480 2 1 1\n')
+        self.assertNotIn('main-screen lock', log)
 
     def test_take_111_without_pip_feeds_nothing(self):
         out, all_, log, files = run('640 480 2 1 2 1\n', b'')

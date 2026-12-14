@@ -1266,6 +1266,70 @@ static volatile int g_as_lfd = -1;
 static u8 g_as_key[32];
 static volatile int g_as_key_ok;
 
+/* ---- the main-screen lock (reason-248 drops) ----
+ * Car 2026-12-09 / -11, four drops alike: after the screen came back from a car screen, the stock AirPlayReceiverSessionSetup of
+ * the main screen 110 stayed in libconn_carplay.so for 10.0 s and returned 248; the iPhone gave up 6.5 s in (TEARDOWN reason 248)
+ * and the session fell. Seen only with the HUD map (stream 111 taken, the player running); the player at priority 9 (2.0.0-beta.4)
+ * made the drops rarer, not gone. Our SETUP hook wraps that call, so it knows the critical part exactly: from the stock call's
+ * start to its return. For that time nothing of ours runs: the player process is stopped (SIGSTOP; SIGCONT after the call, also
+ * when it failed), the take thread only counts stream 111's messages (the nonce counter goes on, nothing decrypted, written or
+ * fed; after it the feed waits for a keyframe, which showUI asks for once 110 is up), and commands of ours (showUI, the URL
+ * watch's forceKeyFrame, the knob's zoom, commands by hand) wait. Test switch `no_main_lock`: the old way (A/B). */
+static volatile int g_as_player_pid; /* the running player's pid (spawnle's answer), 0 none */
+static volatile int g_as_take_running; /* the take thread reads stream 111 */
+static volatile int g_as_quiet;      /* inside the stock SETUP of stream 110 while stream 111 is taken */
+static volatile u32 g_as_quiet_skip; /* stream-111 messages counted, not decrypted, in the windows so far */
+#define AS_SIGSTOP 23 /* QNX <signal.h> */
+#define AS_SIGCONT 25
+static int as_signal(int pid, int sig) {
+  int (*test)(int, int) = (int (*)(int, int))dlsym(dlopen(0, 2), "cppip_signal_test"); /* the Mac tests only */
+  if (test)
+    return test(pid, sig);
+  static int (*k)(int, int);
+  if (!k)
+    k = (int (*)(int, int))dlsym(dlopen("libc.so.3", 2), "kill");
+  return k ? k(pid, sig) : -1;
+}
+/* called around the stock SETUP of a request with stream 110; begin's answer goes to end */
+static int as_quiet_begin(void) {
+  if (g_as_lfd < 0 && !g_as_player_pid && !g_as_take_running)
+    return 0; /* no stream 111 taken: nothing of ours to hold */
+  if (flag_set("no_main_lock")) {
+    as_log("main-screen lock: off (no_main_lock)");
+    return 0;
+  }
+  g_as_quiet = 1;
+  int pid = g_as_player_pid, r = pid > 0 ? as_signal(pid, AS_SIGSTOP) : -1;
+  char b[120];
+  snprintf(b, sizeof b, pid > 0 ? "main-screen lock: SETUP 110, player %d stopped (%d), stream 111 held"
+                                : "main-screen lock: SETUP 110, no player, stream 111 held",
+           pid, r);
+  as_log(b);
+  return 1;
+}
+static void as_quiet_end(int held, int result, u32 began) {
+  if (!held)
+    return;
+  int pid = g_as_player_pid, r = pid > 0 ? as_signal(pid, AS_SIGCONT) : -1;
+  g_as_quiet = 0;
+  char b[160];
+  snprintf(b, sizeof b, "main-screen lock: SETUP 110 -> %d after %u ms; player %d continued (%d), %u stream-111 messages passed by",
+           result, now_ms() - began, pid, r, g_as_quiet_skip);
+  as_log(b);
+}
+/* the calling thread's priority down to at most max (QNX getprio / setprio of pid 0, looked up at run time); the old one or -1 */
+static int as_lower_priority(int max) {
+  void *h = dlopen("libc.so.3", 2);
+  int (*gp)(int) = h ? (int (*)(int))dlsym(h, "getprio") : 0;
+  int (*sp)(int, int) = h ? (int (*)(int, int))dlsym(h, "setprio") : 0;
+  int was = gp ? gp(0) : -1;
+  if (sp && was > max)
+    sp(0, max);
+  return was;
+}
+/* a command of ours on the session's event queue, not while the stock SETUP of 110 runs (at most 12 s) */
+static int as_send_now(void *ses, const void *req, void (*done)(int, const void *, void *), void *ctx);
+
 /* ---- the plain stream: /dev/shmem/cluster.h264 = the parameter sets + every picture since the last keyframe (Annex-B) ---- */
 #include "chachapoly.h"
 #define AS_MSG_MAX (1u << 20) /* a larger message is skipped */
@@ -1283,6 +1347,7 @@ struct as_plain {
   u32 aun;
   u32 fed;
   u32 filen; /* bytes in cluster.h264 since its keyframe (AS_PLAIN_CAP) */
+  int resync; /* frames passed by in a main-screen lock: the file and the feed wait for the next keyframe */
 };
 /* cluster.h264 lives in RAM and the iPhone sends few keyframes: past this the file waits for the next one (the feed goes on) */
 #define AS_PLAIN_CAP (16u << 20)
@@ -1414,6 +1479,11 @@ static void as_plain_frame(struct as_plain *st, const u8 *f, u32 n) {
   st->aun = 0;
   g_as_frames_seen++;
   g_as_bytes_seen += n;
+  if (st->resync) {
+    if (!key)
+      return;
+    st->resync = 0;
+  }
   if (key) {
     st->keys++;
     g_as_keys_seen++;
@@ -1477,7 +1547,11 @@ static void as_plain_feed(struct as_plain *st, const u8 *d, u32 n) {
       u8 *h = st->acc, *b = st->acc + 128;
       if (op == 1)
         as_plain_config(st, b, body);
-      else if (op == 0 && g_as_key_ok && body >= 16) {
+      else if (op == 0 && g_as_key_ok && body >= 16 && g_as_quiet) { /* main-screen lock: counted, not decrypted */
+        st->counter++;
+        st->resync = 1;
+        g_as_quiet_skip++;
+      } else if (op == 0 && g_as_key_ok && body >= 16) {
         u8 nonce[12] = { 0 };
         cp_put32(nonce + 4, (u32)st->counter);
         cp_put32(nonce + 8, (u32)(st->counter >> 32));
@@ -1532,6 +1606,7 @@ static int as_pip_start(void) {
     if (sp)
       r = sp(3 /* P_NOWAITO */, "/bin/cat", "cat", (char *)0, envp);
   }
+  g_as_player_pid = r > 0 ? r : 0; /* P_NOWAITO answers the child's pid: the main-screen lock stops it */
   if (r == -1) {
     as_log("pip: the player could not be started");
     close(lfd);
@@ -1550,8 +1625,15 @@ static void *as_take_thread(void *arg) {
   int lfd = (int)(long)arg;
   struct as_sin peer;
   int pl = sizeof peer;
+  /* made on the SETUP handler's thread and inheriting its priority: down to the HMI's 10, so decrypting and feeding never run
+     ahead of Connectivity's own threads (the player, a process of its own, goes to 9) */
+  int was = as_lower_priority(10);
   int fd = g_net.accept(lfd, &peer, &pl);
   char b[160];
+  if (was >= 0) {
+    snprintf(b, sizeof b, "stream 111: take thread priority %d, inherited %d", was > 10 ? 10 : was, was);
+    as_log(b);
+  }
   snprintf(b, sizeof b, "stream 111: accept -> fd %d from %u.%u.%u.%u", fd, peer.addr & 255, peer.addr >> 8 & 255,
            peer.addr >> 16 & 255, peer.addr >> 24);
   as_log(b);
@@ -1560,6 +1642,7 @@ static void *as_take_thread(void *arg) {
     g_as_lfd = -1;
   if (fd < 0)
     return 0;
+  g_as_take_running = 1;
   int out = open("/dev/shmem/altscreen.raw", 0x309 /* O_WRONLY|O_CREAT|O_APPEND|O_TRUNC */, 0666);
   static u8 buf[16384];
   static struct as_plain st;
@@ -1594,7 +1677,7 @@ static void *as_take_thread(void *arg) {
     total += (u32)k;
     if (st.acc)
       as_plain_feed(&st, buf, (u32)k);
-    if (out >= 0 && kept < (u32)g_as_keep_mb << 20) {
+    if (out >= 0 && kept < (u32)g_as_keep_mb << 20 && !g_as_quiet) {
       u32 w = (u32)k > ((u32)g_as_keep_mb << 20) - kept ? ((u32)g_as_keep_mb << 20) - kept : (u32)k;
       write(out, buf, w);
       kept += w;
@@ -1617,6 +1700,10 @@ static void *as_take_thread(void *arg) {
     as_log(b);
     close(st.feed); /* the player ends its session when the feed closes */
   }
+  if (g_as_player_pid > 0 && g_as_quiet) /* never leave it stopped */
+    as_signal(g_as_player_pid, AS_SIGCONT);
+  g_as_player_pid = 0;
+  g_as_take_running = 0;
   if (st.au)
     free(st.au);
   close(fd);
@@ -1730,6 +1817,11 @@ static void *as_take_response(int port) {
 typedef void (*as_done_fn)(int, const void *, void *); /* (status, response or 0, context): the car copy's completion trampoline */
 typedef int (*as_send_fn)(void *, const void *, as_done_fn, void *);
 static as_send_fn g_as_send;
+static int as_send_now(void *ses, const void *req, void (*done)(int, const void *, void *), void *ctx) {
+  for (int i = 0; g_as_quiet && i < 240; i++)
+    usleep(50000);
+  return g_as_send(ses, req, done, ctx);
+}
 static const void *(*g_as_retain)(const void *);
 /* sessions only compared, never used through these: 111 taken in, 110 set up in, the showUI thread started for */
 static void *volatile g_as_take_sess, *volatile g_as_main_sess, *volatile g_as_ui_sess;
@@ -1756,7 +1848,7 @@ static int as_ui_send(void *ses, const char *type, const char *url, int attempt)
       as_set(p, "url", l);
     as_set(d, "type", t);
     as_set(d, "params", p);
-    r = g_as_send(ses, d, as_ui_done, (void *)type); /* the request is turned into a binary plist before this returns */
+    r = as_send_now(ses, d, as_ui_done, (void *)type); /* the request is turned into a binary plist before this returns */
   }
   void *rel[] = { d, p, t, u, l };
   for (u32 i = 0; i < 5; i++)
@@ -1798,7 +1890,7 @@ static int as_zoom_send(void *ses, int dir) {
     as_set_int(p, "zoomDirection", dir);
     as_set(d, "type", t);
     as_set(d, "params", p);
-    r = g_as_send(ses, d, as_ui_done, (void *)"changeMapZoomLevel");
+    r = as_send_now(ses, d, as_ui_done, (void *)"changeMapZoomLevel");
   }
   void *rel[] = { d, p, t, u };
   for (u32 i = 0; i < 4; i++)
@@ -1870,7 +1962,7 @@ static int as_cmd_send(void *ses, char *line) {
     }
     as_set(d, "type", t);
     as_set(d, "params", p);
-    r = g_as_send(ses, d, as_ui_done, (void *)"cp_cmds");
+    r = as_send_now(ses, d, as_ui_done, (void *)"cp_cmds");
   }
   void *rel[] = { d, p, t };
   for (u32 i = 0; i < 3; i++)
@@ -2261,7 +2353,10 @@ int AirPlayReceiverSessionSetup(void *session, void *request, void **response) {
       }
     }
   void *before = response ? *response : 0; /* dumped only if the call set it: an unset out value may be anything */
+  u32 began = now_ms();
+  int held = has_main ? as_quiet_begin() : 0;
   int r = orig(session, request, response);
+  as_quiet_end(held, r, began);
   snprintf(line + n, sizeof line - n, " -> %d", r);
   if (as_due())
     as_log(line);

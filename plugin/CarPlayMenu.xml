@@ -47,7 +47,7 @@
   284 Guidance in HUD: Route guidance in the HUD. Works only with Apple Maps and Waze., (image)
   745 Guidance in cluster: Route guidance in the cluster. Only Apple Maps and Waze.,
          (image)
-  314 Map size: How much of the HUD the map covers. Applies after a restart.
+  314 Map size: How much of the HUD, or of the MINI cluster's map box, the map covers. Applies after a restart.
   316 Map scale: How big the iPhone draws roads and names. Larger is easier to read but shows less area. Applies after a restart.
   318 Map detail: The iPhone draws a larger map and the head unit shrinks it: finer lines, but more work for the head unit. Applies
          after a restart.
@@ -148,6 +148,8 @@
       <raAction id="173"/>
       <raAction id="177"/>
       <raAction id="181"/>
+      <raAction id="749"/>
+      <raAction id="753"/>
       <raAction id="189"/>
       <raAction id="193"/>
       <raAction id="197"/>
@@ -275,6 +277,10 @@
       <textIdModel id="179" textId="40"><synonyms/></textIdModel>
       <raBoolModel id="182"/>
       <textIdModel id="183" textId="41"><synonyms/></textIdModel>
+      <raBoolModel id="750"/>
+      <textIdModel id="751" textId="183"><synonyms/></textIdModel>
+      <raBoolModel id="754"/>
+      <textIdModel id="755" textId="184"><synonyms/></textIdModel>
       <raBoolModel id="190"/>
       <textIdModel id="191" textId="43"><synonyms/></textIdModel>
       <raBoolModel id="194"/>
@@ -615,6 +621,8 @@
         <components>
           <radiobutton action="173" id="176" model="174" text="" textModel="175"/>
           <radiobutton action="177" id="180" model="178" text="" textModel="179"/>
+          <radiobutton action="749" id="752" model="750" text="" textModel="751"/>
+          <radiobutton action="753" id="756" model="754" text="" textModel="755"/>
           <radiobutton action="181" id="184" model="182" text="" textModel="183"/>
         </components>
       </hmiState>

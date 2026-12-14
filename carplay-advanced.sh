@@ -27,7 +27,7 @@ LC_ALL=C
 export LC_ALL
 umask 022
 
-VERSION=2.0.0-beta.9
+VERSION=2.0.0-beta.12
 # how the user runs this installer on the computer (for the hints it prints): carplay-advanced.exe on Windows sets CPA_EXE
 RUN_AS='sh carplay-advanced.sh'
 [ -z "${CPA_EXE:-}" ] || RUN_AS=carplay-advanced.exe
@@ -2441,7 +2441,9 @@ WRAP
     kept=
     if [ -d "$SETTINGS" ]; then
         for f in "$SETTINGS"/hud_* "$SETTINGS"/kombi_* "$SETTINGS"/debug_log "$SETTINGS"/remap_touchpad "$SETTINGS"/touchpad_mm \
-                 "$SETTINGS"/alt_screen* "$SETTINGS"/alt_view2; do  # 1.6.0: the HUD picture's alt_screen, its URL and view area
+                 "$SETTINGS"/alt_screen* "$SETTINGS"/alt_view2 \
+                 "$SETTINGS"/map_area "$SETTINGS"/cluster_map_full; do  # 1.6.0: the HUD picture's alt_screen, its URL and view area;
+                 # 2.0.0-beta.10: the cluster's map box and its Map size
             n=${f##*/}
             [ "$n" != hud_guidance ] || continue
             if [ -f "$f" ] && [ ! -L "$f" ]; then

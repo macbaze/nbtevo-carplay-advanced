@@ -85,10 +85,10 @@
  "79": "Tap the touchpad to select, like pressing the knob.",
  "80": "Tap with two fingers to go back.",
  "81": "How far one swipe moves the selection.",
- "82": "How much of the HUD the map covers. Applies after a restart.",
+ "82": "How much of the HUD, or of the MINI cluster's map box, the map covers. Applies after a restart.",
  "83": "How big the iPhone draws roads and names. Larger is easier to read but shows less area. Applies after a restart.",
  "84": "The iPhone draws a larger map and the head unit shrinks it: finer lines, but more work for the head unit. Applies after a restart.",
- "85": "All colours by default. Fewer colours make each picture smaller to send. Applies after a restart.",
+ "85": "All colours by default (4096 on the BMW 6WB). Fewer colours make each picture smaller to send. Applies after a restart.",
  "86": "On: the map stays up as a turn gets close. Off: the turn arrow covers the map near a turn. Applies after a restart.",
  "87": "The HUD map and turn card always use night colours. Black gives off no light in a HUD, so only roads and arrows glow. Applies after a restart.",
  "89": "Fills up as the turn gets closer. Applies after a restart.",
@@ -146,5 +146,7 @@
  "179": "Map only while guiding",
  "180": "Shows the map only while the iPhone guides a route (Apple Maps, and apps that send route guidance to the car). Waze may send none: then no map. At once.",
  "181": "Guidance in cluster",
- "182": "Route guidance in the cluster. Only Apple Maps and Waze."
+ "182": "Route guidance in the cluster. Only Apple Maps and Waze.",
+ "183": "1024 colours",
+ "184": "2048 colours"
 }

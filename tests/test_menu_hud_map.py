@@ -23,6 +23,7 @@ static std::string g_dir, g_prefs;
 u32 strLen(const char *s) { return (u32)strlen(s); }
 bool flagGet(const char *p) { int fd = open(p, 0); if (fd < 0) return false; close(fd); return true; }
 void logLine(const char *) {}
+bool brandMini() { return getenv("TEST_MINI") != 0; }
 void fileWrite(const char *path, const char *text) { int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666); if (fd < 0) return; long w = write(fd, text, strLen(text)); (void)w; close(fd); }
 const char *const kHudVideoAlt = "248 116 2 1 2 16 1 300 25";
 const char *const kHudVideoDef = "248 116 0 0 0 438 0 1 40";
@@ -59,8 +60,12 @@ class MenuHudMap(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def run_in(self, d, *a):
-        out = subprocess.run([self.exe, str(d), *map(str, a)], capture_output=True, text=True, check=True).stdout
+    def run_in(self, d, *a, mini=False):
+        env = dict(__import__('os').environ)
+        env.pop('TEST_MINI', None)
+        if mini:
+            env['TEST_MINI'] = '1'
+        out = subprocess.run([self.exe, str(d), *map(str, a)], capture_output=True, text=True, check=True, env=env).stdout
         return dict(l.split('=', 1) if '=' in l else ('levels', l.split(' ', 1)[1]) for l in out.splitlines())
 
     def test_defaults_with_no_files(self):
@@ -77,6 +82,18 @@ class MenuHudMap(unittest.TestCase):
             self.assertEqual(r['alt_screen.off'], '816 240 2 1 2 16 1 600 25')  # the iPhone: twice the size, twice the dpi
             self.assertEqual(r['levels'], '1 2 2 4')
             self.assertEqual((self.prefs / 'bmp_colours').read_text(), '1')  # no cut in clusterhud either
+
+    def test_bit_cuts(self):
+        with tempfile.TemporaryDirectory() as d:
+            for col, bits in ((3, '3 4 3'), (4, '4 4 3')):  # 1024, 2048: no count cut, clusterhud's bits a channel
+                r = self.run_in(d, 0, col, 2, 0)
+                self.assertEqual(r['levels'], '0 %d 2 0' % col)
+                self.assertEqual(r['hud_video.off'], '248 116 0 0 0 438 0 1 40')
+                self.assertEqual((self.prefs / 'bmp_colours').read_text(), '1')
+                self.assertEqual((self.prefs / 'bmp_bits').read_text(), bits)
+            r = self.run_in(d, 0, 2, 2, 0)  # All colours: clusterhud's own default (4096 on the 6WB)
+            self.assertEqual(r['levels'], '0 2 2 0')
+            self.assertFalse((self.prefs / 'bmp_bits').exists())
 
     def test_hand_numbers_kept(self):
         with tempfile.TemporaryDirectory() as d:
@@ -109,6 +126,7 @@ class MenuHudMap(unittest.TestCase):
         # map_area (the player saw the MINI digital's 356 x 144 junction view): the iPhone is told that box, not 800 x 480
         with tempfile.TemporaryDirectory() as d:
             Path(d, 'map_area').write_text('356 144\n')
+            Path(d, 'cluster_map_full').write_text('1')  # Map size Full HUD: the whole box (Normal: test_mini_cluster_map_size)
             r = self.run_in(d, 2, 0, 2, 2)  # the cluster, 64 colours, 300 dpi, 1.5x
             self.assertEqual(r['hud_video.off'], '356 144 64 0 0 438 0 1 40 1')
             self.assertEqual(r['alt_screen.off'], '534 216 2 1 2 16 1 450 25')
@@ -118,6 +136,25 @@ class MenuHudMap(unittest.TestCase):
             Path(d, 'map_area').write_text('9999 1\n')  # nonsense: the 800 x 480 default
             r = self.run_in(d, 2, 0, 2, 0)
             self.assertEqual(r['hud_video.off'], '800 480 64 0 0 438 0 1 40 1')
+
+    def test_mini_cluster_map_size(self):
+        # 2.0.0-beta.10: a MINI tells the iPhone the MINI digital's box from the first start (not the G30's 800 x 480, which the player
+        # fitted into a 240 x 144 far view); Map size Normal = 112 rows (above the mileage row), Full HUD = the whole 356 x 144
+        with tempfile.TemporaryDirectory() as d:
+            r = self.run_in(d, 2, 0, 2, 0, mini=True)
+            self.assertEqual(r['hud_video.off'], '356 112 64 0 0 438 0 1 40 1')
+            self.assertEqual(r['alt_screen.off'], '356 112 2 1 2 16 1 300 25')
+            Path(d, 'cluster_map_full').write_text('1')
+            r = self.run_in(d, 2, 0, 2, 2, mini=True)
+            self.assertEqual(r['hud_video.off'], '356 144 64 0 0 438 0 1 40 1')
+            self.assertEqual(r['alt_screen.off'], '534 216 2 1 2 16 1 450 25')
+            self.assertEqual(r['levels'], '2 0 2 2')
+            Path(d, 'map_area').write_text('356 144\n')  # the box seen by the player: the same, and Normal shortens it as well
+            Path(d, 'cluster_map_full').unlink()
+            r = self.run_in(d, 2, 0, 2, 0)
+            self.assertEqual(r['hud_video.off'], '356 112 64 0 0 438 0 1 40 1')
+            r = self.run_in(d, 0, 0, 2, 0, mini=True)  # the HUD: its own sizes
+            self.assertEqual(r['hud_video.off'], '248 116 64 0 0 438 0 1 40')
 
     def test_map_page(self):
         def app(f):

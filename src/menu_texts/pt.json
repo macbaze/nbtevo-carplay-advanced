@@ -85,10 +85,10 @@
  "79": "Toque no touchpad para selecionar, como ao premir o Controller.",
  "80": "Toque com dois dedos para voltar.",
  "81": "Quanto cada deslize move a seleção.",
- "82": "Quanto do HUD o mapa cobre. Ativo após reiniciar.",
+ "82": "Quanto do HUD, ou da caixa do mapa no painel MINI, o mapa cobre. Ativo após reiniciar.",
  "83": "Tamanho com que o iPhone desenha ruas e nomes. Maior é mais fácil de ler, mas mostra uma área menor. Ativo após reiniciar.",
  "84": "O iPhone desenha um mapa maior e a unidade principal reduz-o: linhas mais finas, mas mais trabalho para a unidade principal. Ativo após reiniciar.",
- "85": "Todas as cores por padrão. Menos cores tornam cada imagem mais leve para enviar. Após reiniciar.",
+ "85": "Todas as cores por padrão (4096 no BMW 6WB). Menos cores tornam cada imagem mais leve para enviar. Após reiniciar.",
  "86": "Ligado: o mapa continua visível quando uma manobra se aproxima. Desligado: a seta cobre o mapa perto da manobra. Ativo após reiniciar.",
  "87": "O mapa e o cartão de manobra no HUD usam sempre cores noturnas. O preto não emite luz num HUD, por isso só ruas e setas brilham. Ativo após reiniciar.",
  "89": "Enche-se conforme a manobra se aproxima. Ativo após reiniciar.",
@@ -146,5 +146,7 @@
  "179": "Mapa só ao navegar",
  "180": "Mapa só enquanto o iPhone guia uma rota (Apple Maps, apps que enviam a orientação ao carro). O Waze pode não enviar: sem mapa. De imediato.",
  "181": "Orientação no painel",
- "182": "Orientação no painel. Só Apple Maps e Waze."
+ "182": "Orientação no painel. Só Apple Maps e Waze.",
+ "183": "1024 cores",
+ "184": "2048 cores"
 }

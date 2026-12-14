@@ -85,10 +85,10 @@
  "79": "Touchez le pavé tactile pour sélectionner, comme en appuyant sur le Controller.",
  "80": "Touchez avec deux doigts pour revenir en arrière.",
  "81": "Distance parcourue par la sélection à chaque balayage.",
- "82": "Part du HUD couverte par la carte. Actif après redémarrage.",
+ "82": "Part du HUD, ou du cadre carte du combiné MINI, couverte par la carte. Actif après redémarrage.",
  "83": "Taille des routes et des noms dessinés par l'iPhone. Plus grand est plus lisible mais montre une zone plus petite. Actif après redémarrage.",
  "84": "L'iPhone dessine une carte plus grande que l'unité principale réduit : traits plus fins, mais plus de travail pour l'unité principale. Actif après redémarrage.",
- "85": "Toutes les couleurs par défaut. Moins de couleurs rendent chaque image plus légère à envoyer. Après redémarrage.",
+ "85": "Toutes les couleurs par défaut (4096 sur le BMW 6WB). Moins de couleurs rendent chaque image plus légère à envoyer. Après redémarrage.",
  "86": "Activé : la carte reste affichée à l'approche d'un virage. Désactivé : la flèche recouvre la carte près du virage. Actif après redémarrage.",
  "87": "Carte et panneau de guidage du HUD toujours en couleurs de nuit. Le noir n'émet pas de lumière dans un HUD : seules routes et flèches brillent. Actif après redémarrage.",
  "89": "Se remplit à l'approche du virage. Actif après redémarrage.",
@@ -146,5 +146,7 @@
  "179": "Carte seulement en guidage",
  "180": "Carte seulement quand l'iPhone guide un itinéraire (Apple Maps, apps qui envoient le guidage à la voiture). Waze peut n'en envoyer aucun : pas de carte. Immédiat.",
  "181": "Guidage dans le combiné",
- "182": "Guidage dans le combiné. Apple Maps et Waze uniquement."
+ "182": "Guidage dans le combiné. Apple Maps et Waze uniquement.",
+ "183": "1024 couleurs",
+ "184": "2048 couleurs"
 }

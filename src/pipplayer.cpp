@@ -200,6 +200,23 @@ void mapAreaSave(unsigned w, unsigned h) {
   close(fd);
   logLine("hud video: the cluster's map box saved to map_area: \"Map in cluster\" uses it after the next restart");
 }
+// map_area already holds w x h (so it is written only when the cluster's box changed, not at every start)
+bool mapAreaIs(unsigned w, unsigned h) {
+  char b[32];
+  int fd = open("/var/opt/hmi/data/rw/carplaymenu/map_area", 0);
+  if (fd < 0)
+    return false;
+  long n = read(fd, b, sizeof b - 1);
+  close(fd);
+  unsigned v[2] = { 0, 0 }, k = 0;
+  for (long i = 0; i < n && k < 2; i++) {
+    if (b[i] >= '0' && b[i] <= '9')
+      v[k] = v[k] * 10 + (unsigned)(b[i] - '0');
+    else if (i && b[i - 1] >= '0' && b[i - 1] <= '9')
+      k++;
+  }
+  return v[0] == w && v[1] == h;
+}
 bool g_chsProbed, g_chsTest, g_chsHold;
 unsigned long long g_chsTestNext, g_chsGuideNext;
 unsigned long long g_chsProbeNext;
@@ -390,10 +407,23 @@ int chsPicture(const unsigned char *bgra, unsigned w, unsigned h, int x, int y) 
       }
       chsLog("hud video: the map area of the family above, width ", (int)bw, "");
       chsLog("  height ", (int)bh, "");
-      if (bw && bh && g_chsDisplay == CHS_DISPLAY_CLUSTER && (g_chsAskW != (bw & ~3u) || g_chsAskH != bh))
-        mapAreaSave(bw & ~3u, bh);
       unsigned fw = g_chsAskW, fh = g_chsAskH;  // back to the asked box when it fits now
-      if (bw && bh && (g_chsAskW > bw || g_chsAskH > bh)) {
+      if (bw && bh && g_chsDisplay == CHS_DISPLAY_CLUSTER) {
+        // The cluster (2.0.0-beta.10): the picture always has the box's shape; one of another aspect (the iPhone told another size
+        // at this start: Connectivity reads alt_screen once) is cropped in its middle (g_hud.cover), never fitted whole into a
+        // smaller picture (up to beta.9 the MINI digital's 800 x 480 became a 240 x 144 one). The MINI digital's box (356 x 144)
+        // is 112 rows high with "Map size" Normal (cpm.cpp mapBox: above the mileage row), whole with Full HUD (cluster_map_full).
+        if (!mapAreaIs(bw & ~3u, bh))
+          mapAreaSave(bw & ~3u, bh);
+        unsigned tw = bw & ~3u, th = bh;
+        if (tw == 356 && th == 144 && !switchOn("cluster_map_full"))
+          th = 112;
+        fw = tw < g_chsAskW ? tw : g_chsAskW, fh = th < g_chsAskH ? th : g_chsAskH;
+        if ((fw & ~3u) != w || fh != h) {
+          chsLog("hud video: the cluster's map box, width ", (int)(fw & ~3u), "");
+          chsLog("  height ", (int)fh, "");
+        }
+      } else if (bw && bh && (g_chsAskW > bw || g_chsAskH > bh)) {
         fw = bw, fh = pip::hvDiv(g_chsAskH * bw, g_chsAskW);  // fit by width, else by height
         if (fh > bh)
           fh = bh, fw = pip::hvDiv(g_chsAskW * bh, g_chsAskH);
@@ -593,13 +623,22 @@ __attribute__((constructor)) void cpPip() {
     }
     m[k] = 0;
     logLine(m);
-    if (!g_hud.init(&g_api, hc, io) || !g_hud.connectFeed((unsigned short)p))
+    bool ok = g_hud.init(&g_api, hc, io);
+#ifdef CPPIP_CHS
+    if (g_chsDisplay == CHS_DISPLAY_CLUSTER) {  // the cluster's box keeps its shape whatever size the iPhone sends (above)
+      char mm[8] = { 0 };
+      switchText("hud_map_mode", mm, sizeof mm);
+      g_hud.cover = true;
+      g_hud.coverTop = mm[0] == '3';  // Guidance in cluster: the turn card or bar is at the top
+    }
+#endif
+    if (!ok || !g_hud.connectFeed((unsigned short)p))
       logLine("hud video: no feed from the probe");
     else
       while (g_hud.step()) {
 #ifdef CPPIP_CHS
         if (g_chsFitW) {
-          if (!g_hud.shrink(g_chsFitW, g_chsFitH, false))
+          if (!g_hud.shrink(g_chsFitW, g_chsFitH, g_hud.cover))
             logLine("hud video: could not shrink the picture to the map area");
           g_chsFitW = g_chsFitH = 0;
         }

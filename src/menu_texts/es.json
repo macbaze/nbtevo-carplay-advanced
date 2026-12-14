@@ -85,10 +85,10 @@
  "79": "Toque el touchpad para seleccionar, como al pulsar el mando.",
  "80": "Toque con dos dedos para volver atrás.",
  "81": "Cuánto mueve la selección cada deslizamiento.",
- "82": "Cuánto del HUD ocupa el mapa. Se aplica al reiniciar.",
+ "82": "Cuánto del HUD, o del recuadro del mapa en el cuadro MINI, ocupa el mapa. Se aplica al reiniciar.",
  "83": "Tamaño con el que el iPhone dibuja calles y nombres. Más grande se lee mejor, pero muestra menos zona. Se aplica al reiniciar.",
  "84": "El iPhone dibuja un mapa más grande y la unidad principal lo reduce: líneas más finas, pero más trabajo para la unidad principal. Se aplica al reiniciar.",
- "85": "Todos los colores por defecto. Menos colores hacen cada imagen más ligera de enviar. Tras reiniciar.",
+ "85": "Todos los colores por defecto (4096 en el BMW 6WB). Menos colores hacen cada imagen más ligera de enviar. Tras reiniciar.",
  "86": "Activado: el mapa sigue visible al acercarse un giro. Desactivado: la flecha de giro tapa el mapa cerca del giro. Se aplica al reiniciar.",
  "87": "El mapa y la tarjeta de giro del HUD usan siempre colores nocturnos. El negro no emite luz en un HUD, así que solo brillan calles y flechas. Se aplica al reiniciar.",
  "89": "Se rellena al acercarse el giro. Se aplica al reiniciar.",
@@ -146,5 +146,7 @@
  "179": "Mapa solo al guiar",
  "180": "Mapa solo cuando el iPhone guía una ruta (Apple Maps, apps que envían la guía al coche). Waze puede no enviarla: sin mapa. Al instante.",
  "181": "Guiado en el cuadro",
- "182": "Guiado de ruta en el cuadro. Solo Apple Maps y Waze."
+ "182": "Guiado de ruta en el cuadro. Solo Apple Maps y Waze.",
+ "183": "1024 colores",
+ "184": "2048 colores"
 }

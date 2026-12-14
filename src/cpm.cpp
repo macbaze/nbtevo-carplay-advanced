@@ -2275,7 +2275,9 @@ void urlFor(int k) {
 // rewrites only its own fields there, so numbers set by hand in the other fields stay. What the menu shows is read back from them.
 //  - Map size: Normal = the map box 248 x 116 at 0 (the iPhone 248 x 116); Full HUD = 408 x 119 at -158 (the F54's whole HUD,
 //    car 2026-12-09; the iPhone 408 x 120).
-//  - Map colours: hud_video's colours and clusterhud's bmp_colours: 64, 128 or all (0 / 1 = no cut; ~400 ms a picture at full width).
+//  - Map colours: hud_video's colours and clusterhud's bmp_colours: 64, 128 or all (0 / 1 = no cut; ~400 ms a picture at full width);
+//    1024 / 2048: no count cut, clusterhud's bmp_bits "3 4 3" / "4 4 3" (bits a channel of a 32-bit picture, the 6WB's). All colours
+//    leaves bmp_bits to clusterhud: 4096 (4 4 4) on the 6WB since 0.5.11, every colour of the 16-bit MINI digital.
 //  - Map scale: the dpi told to the iPhone (100 more map, 300 bigger; it caps the density at about 300).
 //  - Map detail: the iPhone is told a screen 1x, 1.25x, 1.5x, 1.75x or 2x the drawn size (and the dpi times the same, so the scale stays); the
 //    player averages it down to the drawn size (hudvideo.h toBgra). Whether the iPhone draws finer or just more map: a car test.
@@ -2285,7 +2287,9 @@ struct Pick {
   const char *word, *label;
 };
 const Pick kMapSize[2] = { { 161, 162, "normal", "Normal" }, { 165, 166, "full", "Full HUD" } };
-const Pick kMapCol[3] = { { 173, 174, "64", "64 colours" }, { 177, 178, "128", "128 colours" }, { 181, 182, "all", "All colours" } };
+// index 2 stays All colours (older ticks and tests); the menu shows 64, 128, 1024, 2048, All
+const Pick kMapCol[5] = { { 173, 174, "64", "64 colours" },       { 177, 178, "128", "128 colours" }, { 181, 182, "all", "All colours" },
+                          { 749, 750, "1024", "1024 colours" },  { 753, 754, "2048", "2048 colours" } };
 const Pick kMapDpi[3] = { { 189, 190, "100", "Wide (100 dpi)" }, { 193, 194, "200", "Medium (200 dpi)" },
                           { 197, 198, "300", "Large (300 dpi)" } };
 // Map detail in hundredths; on the car (2026-12-11) a higher one gave more map and a smaller position arrow, not finer lines
@@ -2314,7 +2318,7 @@ const char *const kPrefOn[4] = { "1", "0", "2", "1" };
 const char *const kChsPrefs = "/var/opt/hmi/data/rw/clusterhud/prefs";
 // size 2: the cluster's picture-in-picture (CarPlay map in cluster), hud_video's display 1
 const int kMapW[3] = { 248, 408, 800 }, kMapH[3] = { 116, 119, 480 }, kMapX[3] = { 0, -158, 0 }, kAltH[3] = { 116, 120, 480 };
-const int kCols[3] = { 64, 128, 0 }, kDpis[3] = { 100, 200, 300 }, kDets[5] = { 100, 125, 150, 175, 200 };
+const int kCols[5] = { 64, 128, 0, 0, 0 }, kDpis[3] = { 100, 200, 300 }, kDets[5] = { 100, 125, 150, 175, 200 };
 
 int numsRead(const char *path, int *v, int cap) {
   char b[128];
@@ -2435,6 +2439,19 @@ int nearest(int v, const int *set, int n) {
 // The drawn box of a map size; "Map in cluster" (2) takes the cluster's own box when the player has seen it (carplaymenu/map_area,
 // written by pipplayer.cpp from clusterhud's answer: the MINI digital's 356 x 144 junction view), else the G30 picture-in-picture's
 // 800 x 480. The iPhone is told the same box (times Map detail): the picture is drawn at the cluster's own size and aspect.
+// A MINI with "Map in cluster" and no map_area yet: the MINI digital cluster's box (no other MINI cluster takes a map). Up to
+// 2.0.0-beta.9 the first start told the iPhone the G30's 800 x 480 and the player fitted it whole into 356 x 144 (a 240 x 144 far
+// view); after the player had seen the box, the next starts told 356 x 144 (a close view, wide): which one a start showed also
+// depended on whether Connectivity read alt_screen before or after mapAreaFollow rewrote it.
+// The MINI digital's junction view starts at a fixed (9, 334) of its 368 x 480 display and reaches the bottom edge, over the
+// mileage row (its rule at about y 447). "Map size" picks for it too (cluster_map_full): Full HUD = the whole 356 x 144, Normal =
+// 112 rows, ending above the mileage row (HMIEmu mini-digital; car unmeasured).
+const int kMiniDigW = 356, kMiniDigH = 144, kMiniDigShortH = 112;
+bool clusterFull() {
+  char p[128];
+  snprintf(p, sizeof p, "%s/cluster_map_full", kCfgDir);
+  return flagGet(p);
+}
 void mapBox(int size, int &w, int &h, int &ah) {
   w = kMapW[size], h = kMapH[size], ah = kAltH[size];
   if (size != 2)
@@ -2444,12 +2461,25 @@ void mapBox(int size, int &w, int &h, int &ah) {
   snprintf(p, sizeof p, "%s/map_area", kCfgDir);
   if (numsRead(p, v, 2) == 2 && v[0] >= 64 && v[0] <= 800 && v[1] >= 32 && v[1] <= 480)
     w = v[0] & ~3, h = v[1], ah = v[1];
+  else if (brandMini())
+    w = kMiniDigW, h = ah = kMiniDigH;
+  if (w == kMiniDigW && h == kMiniDigH && !clusterFull())
+    h = ah = kMiniDigShortH;
 }
 void mapLevels(int &size, int &col, int &dpi, int &det) {
   int hv[10], as[10];
   mapRead(hv, as);
   size = hv[9] == 1 ? 2 : hv[3] < 0 ? 1 : 0;
   col = hv[2] == 64 ? 0 : hv[2] == 128 ? 1 : hv[2] == 0 ? 2 : -1;
+  if (col == 2) {  // no count cut: clusterhud's bmp_bits says 1024 / 2048, none = All colours (its own default)
+    char p[160];
+    int b[3];
+    snprintf(p, sizeof p, "%s/bmp_bits", kChsPrefs);
+    if (numsRead(p, b, 3) == 3 && b[0] == 3 && b[1] == 4 && b[2] == 3)
+      col = 3;
+    else if (numsRead(p, b, 3) == 3 && b[0] == 4 && b[1] == 4 && b[2] == 3)
+      col = 4;
+  }
   det = nearest(divPos(as[0] * 100, hv[0] > 0 ? hv[0] : kMapW[size] ? kMapW[size] : 248), kDets, 5);
   dpi = nearest(divPos(as[7] * 100, kDets[det]), kDpis, 3);
 }
@@ -2477,8 +2507,10 @@ void mapApply(int size, int col, int dpi, int det) {
   mapFile("alt_screen", kHudVideoAlt, ap, sizeof ap);
   numsWrite(hp, hv, 9 + (hv[9] != 0));
   numsWrite(ap, as, 9 + (as[9] != 0));
-  if (col >= 0)
-    prefWrite("bmp_colours", col == 2 ? "1" : kMapCol[col].word);
+  if (col >= 0) {
+    prefWrite("bmp_colours", col >= 2 ? "1" : kMapCol[col].word);
+    prefWrite("bmp_bits", col == 3 ? "3 4 3" : col == 4 ? "4 4 3" : 0);
+  }
 }
 void pickTick(const Pick *g, int n, int k) {
   for (int j = 0; j < n; j++)
@@ -2594,8 +2626,8 @@ void mapTicks() {
   g_app->updateModel(g_options[OPT_CLCARD].model, mode == 3);
   g_app->updateModel(kMdlMapUse, on);
   mapGate(on);
-  pickTick(kMapSize, 2, size);
-  pickTick(kMapCol, 3, col);
+  pickTick(kMapSize, 2, size == 2 ? clusterFull() : size);  // the cluster: Full HUD = the MINI digital's whole box
+  pickTick(kMapCol, 5, col);
   pickTick(kMapDpi, 3, dpi);
   pickTick(kMapDet, 5, det);
   pickTick(kGuide, 3, guideMode());
@@ -2657,7 +2689,13 @@ bool pickSet(int G, int k) {
   if (G <= 3) {
     int size, col, dpi, det;
     mapLevels(size, col, dpi, det);
-    if (G == 0)
+    if (G == 0 && size == 2) {  // the cluster keeps its place: the pick is the MINI digital box's height (mapBox)
+      char p[128];
+      snprintf(p, sizeof p, "%s/cluster_map_full", kCfgDir);
+      mkdir(kCfgDir, 0777);
+      flagSet(p, k == 1);
+      group = "Map size (cluster)", label = kMapSize[k].label;
+    } else if (G == 0)
       size = k, group = "Map size", label = kMapSize[k].label;
     if (G == 1)
       col = k, group = "Map colours", label = kMapCol[k].label;
@@ -3169,7 +3207,7 @@ bool appOnInit(bmw::PluginApp *self) {
   {  // "HUD settings": the map and the tester options (both menus since 1.6.0)
     typedef bool (*PStub)(void *, const bmw::Parcel &);
     static const PStub size[2] = { onPick<0, 0>, onPick<0, 1> };
-    static const PStub col[3] = { onPick<1, 0>, onPick<1, 1>, onPick<1, 2> };
+    static const PStub col[5] = { onPick<1, 0>, onPick<1, 1>, onPick<1, 2>, onPick<1, 3>, onPick<1, 4> };
     static const PStub dpi[3] = { onPick<2, 0>, onPick<2, 1>, onPick<2, 2> };
     static const PStub det[5] = { onPick<3, 0>, onPick<3, 1>, onPick<3, 2>, onPick<3, 3>, onPick<3, 4> };
     static const PStub tx[4] = { onPick<4, 0>, onPick<4, 1>, onPick<4, 2>, onPick<4, 3> };
@@ -3177,7 +3215,7 @@ bool appOnInit(bmw::PluginApp *self) {
     static const PStub guide[3] = { onPick<6, 0>, onPick<6, 1>, onPick<6, 2> };
     static const PStub wait[5] = { onPick<7, 0>, onPick<7, 1>, onPick<7, 2>, onPick<7, 3>, onPick<7, 4> };
     pickRegister(self, kMapSize, 2, size);
-    pickRegister(self, kMapCol, 3, col);
+    pickRegister(self, kMapCol, 5, col);
     pickRegister(self, kMapDpi, 3, dpi);
     pickRegister(self, kMapDet, 5, det);
     pickRegister(self, kMostTx, 4, tx);

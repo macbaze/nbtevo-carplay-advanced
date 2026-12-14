@@ -85,10 +85,10 @@
  "79": "Tik op het touchpad om te selecteren, net als het indrukken van de controller.",
  "80": "Tik met twee vingers om terug te gaan.",
  "81": "Hoe ver één veegbeweging de selectie verplaatst.",
- "82": "Hoeveel van de HUD de kaart beslaat. Werkt na herstart.",
+ "82": "Hoeveel van de HUD, of van het kaartvak in het MINI-instrument, de kaart beslaat. Werkt na herstart.",
  "83": "Hoe groot de iPhone wegen en namen tekent. Groter is beter leesbaar, maar toont een kleiner gebied. Werkt na herstart.",
  "84": "De iPhone tekent een grotere kaart en het infotainmentsysteem verkleint die: fijnere lijnen, maar meer werk voor het systeem. Werkt na herstart.",
- "85": "Standaard alle kleuren. Minder kleuren maken elk beeld kleiner om te versturen. Na herstart.",
+ "85": "Standaard alle kleuren (4096 op de BMW 6WB). Minder kleuren maken elk beeld kleiner om te versturen. Na herstart.",
  "86": "Aan: de kaart blijft zichtbaar als een afslag nadert. Uit: de afslagpijl bedekt de kaart vlak voor een afslag. Werkt na herstart.",
  "87": "Kaart en afslaginfo in de HUD gebruiken altijd nachtkleuren. Zwart geeft in een HUD geen licht, dus alleen wegen en pijlen lichten op. Werkt na herstart.",
  "89": "Vult zich naarmate de afslag nadert. Werkt na herstart.",
@@ -146,5 +146,7 @@
  "179": "Kaart alleen bij navigatie",
  "180": "Kaart alleen zolang de iPhone een route begeleidt (Apple Maps, apps die begeleiding naar de auto sturen). Waze stuurt mogelijk niets: geen kaart. Direct.",
  "181": "Navigatie in dashboard",
- "182": "Routebegeleiding in het dashboard. Alleen Apple Maps en Waze."
+ "182": "Routebegeleiding in het dashboard. Alleen Apple Maps en Waze.",
+ "183": "1024 kleuren",
+ "184": "2048 kleuren"
 }

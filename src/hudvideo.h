@@ -497,6 +497,7 @@ struct HudVideo {
   // cover: fill w x h from the middle of the decoded picture (its aspect differs: the MINI digital's 356 x 144 junction view from the
   // 800 x 480 asked for "Map in cluster"), the rest of the picture cut off, instead of a smaller picture with the box's aspect lost
   bool cover = false;
+  bool coverTop = false;  // cover from the top rather than the middle (guidance: the turn bar or card sits at the top)
   bool shrink(u32 w, u32 h, bool coverIt = false) {
     if (hwOn || w < 4 || h < 1 || w > cfgW0 || h > cfgH0 || ((w & ~3u) == cfg.w && h == cfg.h && coverIt == cover))
       return false;
@@ -650,7 +651,7 @@ struct HudVideo {
       if (cover && yw * cfg.h > yh * cfg.w)
         sw = hvDiv(yh * cfg.w, cfg.h), ox = (yw - sw) >> 1;
       else if (cover && yw * cfg.h < yh * cfg.w)
-        sh = hvDiv(yw * cfg.h, cfg.w), oy = (yh - sh) >> 1;
+        sh = hvDiv(yw * cfg.h, cfg.w), oy = coverTop ? 0 : (yh - sh) >> 1;
       for (u32 x = 0; x <= cfg.w; x++)
         xmap[x] = (u16)(ox + hvDiv(x * sw, cfg.w));
       for (u32 y = 0; y <= cfg.h; y++)

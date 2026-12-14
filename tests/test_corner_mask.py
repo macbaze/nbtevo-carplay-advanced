@@ -23,8 +23,8 @@ long CFDataGetLength(const void *d) { return (long)((const obj *)d)->v; }
 const unsigned char *CFDataGetBytePtr(const void *d) { return (const unsigned char *)((const obj *)d)->s; }
 '''
 
-SETUP_OLD = 'if (has110) main_done = 1;\n  return 0; }'
-SETUP_NEW = r'''if (has110) { main_done = 1;
+SETUP_OLD = 'printf("stock setup 110 ends\\n"); fflush(stdout); main_done = 1; }\n  return 0; }'
+SETUP_NEW = r'''printf("stock setup 110 ends\n"); fflush(stdout); main_done = 1;
     obj *a = CFArrayCreateMutable(0, 0, 0), *e = CFDictionaryCreateMutable(0, 0, 0, 0), *r = CFDictionaryCreateMutable(0, 0, 0, 0);
     CFDictionarySetInt64(e, S("type"), 110); CFDictionarySetInt64(e, S("dataPort"), 7000); CFArrayAppendValue(a, e);
     CFDictionarySetValue(r, S("streams"), a); *resp = r; }
@@ -98,6 +98,7 @@ def run(sw, mask=None):
         (d / 'sw').mkdir()
         for name, v in sw.items():
             (d / 'sw' / name).write_bytes(v if isinstance(v, bytes) else v.encode())
+        assert SETUP_OLD in FAKE_CONN, 'test_altscreen.py FAKE_CONN changed: update SETUP_OLD'
         (d / 'conn.c').write_text(FAKE_CONN.replace(SETUP_OLD, SETUP_NEW) + EXTRA)
         (d / 'main.c').write_text(HOST)
         conn, pin, exe = d / 'libconn_carplay.so', d / 'libcppinch.so', d / 'main'
