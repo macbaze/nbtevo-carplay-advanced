@@ -1607,6 +1607,12 @@ int rg_watch_once(void) {
   int expected = 0;
   if (!__atomic_compare_exchange_n(&watch_state, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
     return expected == 2;
+#ifdef __linux__
+  /* Entry Evo (the entrynav2 build): no ksh and no spawnle here, and nothing to watch - CARPLAY is a service that outlives the
+     session, not mm-ipod. As with RGHOOK_NO_WATCH: no watcher, told as started, so guidance goes on. */
+  __atomic_store_n(&watch_state, 2, __ATOMIC_RELEASE);
+  return 1;
+#endif
   if (getenv("RGHOOK_NO_WATCH")) {
     __atomic_store_n(&watch_state, 2, __ATOMIC_RELEASE);
     return 1;
