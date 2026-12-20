@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Entry Evo one of plugin/CarPlayMenu.manifest: the HMI reads it from /opt/hmi/data/ro/Plugins/CarPlayMenu/ and loads
+     {pluginDir}/CarPlayMenu -> libCarPlayMenu.so. The connector (Etch, id 210) is the one the EntryNav2-Android-Auto project's
+     app has on this HU. -->
+<plugin>
+	<name>CarPlayMenu</name>
+	<type>App</type>
+	<file>{pluginDir}/CarPlayMenu</file>
+	<config>
+		<autoStart>yes</autoStart>
+		<dependencies>
+			<pluginAppConnector>
+				<type>Etch</type>
+				<id>210</id>
+				<asyncCallbacks>yes</asyncCallbacks>
+			</pluginAppConnector>
+		</dependencies>
+		<parameters>
+			<DescFile>{pluginDir}/CarPlayMenu.xml</DescFile>
+			<TextDBFile>{pluginDir}/CarPlayMenu_ALL_Texts.zip</TextDBFile>
+			<ImageDBFile>{pluginDir}/CarPlayMenu_ALL_Images.zip</ImageDBFile>
+		</parameters>
+	</config>
+</plugin>

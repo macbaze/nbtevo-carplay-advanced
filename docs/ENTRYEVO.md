@@ -4,10 +4,13 @@ Entry Evo head units (Linux, EGLIBC 2.15, ARMv7 hard-float) run Cinemo's CarPlay
 has nothing to hook. The decoding and the drawing are the NBT Evo ones, unchanged:
 
 - `src/rghook.c` decodes the iPhone's iAP2 route guidance (0x5201, 0x5202, 0x5204) and writes the same routeguidance record as 1.5.x;
-- `src/rgchs.c` + `src/rgchsdraw.cpp` draw it as 1.5.x did and hand the drawing to the clusterhud service (its Entry Evo build,
-  clusterhud branch `entrynav2-research`), which sends it to the HUD over vMOST.
+- `src/rgchs.c` + `src/rgchsdraw.cpp` draw it as 1.5.x did and hand the drawing to the clusterhud service (its Entry Evo build of
+  the same tree), which sends it to the HUD over vMOST.
 
-`src/rgentry.c` (`librghook-entry.so`, `./build_entrynav2.sh`) compiles `rghook.c` in, sets its libc pointers to Linux wrappers (QNX
+What is this head unit's own is in `src/entrynav2/`: the two hook libraries and the menu plugin. Nothing of it needs a branch of its own:
+one tree, `./build.sh` takes the head unit as its target (AGENTS.md "Build and verify").
+
+`src/entrynav2/rgentry.c` (`librghook-entry.so`, `./build.sh entrynav2`) compiles `rghook.c` in, sets its libc pointers to Linux wrappers (QNX
 open flags and clock number translated; `clock_gettime` from librt on 2.15) and takes the iAP2 messages from a TCP feed:
 `RGHOOK_FEED=<ip>:<port>` (default `10.0.2.2:5299`), bare iAP2 control messages both ways. It sends StartRouteGuidanceUpdates (0x5200,
 component 0x0F0E) on connecting, as rghook.c injects it on NBT Evo.
@@ -17,12 +20,15 @@ roundabout, arrival, with lanes) sent as an iPhone sends it.
 
 ## Build
 
-    TARGET=entrynav2 ./build.sh                                   # in the clusterhud checkout, branch entrynav2
-    CLUSTERHUD_SRC=<that checkout> ./build_entrynav2.sh           # here; needs a copy of the unit's root file system (ENTRY_ROOTFS)
+    ./build.sh entrynav2                                           # in the clusterhud checkout (TARGET=entrynav2 ./build.sh likewise)
+    CLUSTERHUD_SRC=<that checkout> ENTRY_ROOTFS=<the unit's root file system> ./build.sh entrynav2   # here
+
+The Entry Evo build needs a copy of the unit's root file system (`ENTRY_ROOTFS`): every name the libraries need is resolved against
+the unit's own libraries at the link. `./build.sh` without a target builds NBT Evo from the same tree, `./build.sh all` both.
 
 `plugin/entrynav2/` (committed, as `plugin/` is): `librghook-cinemo.so` (the preload for CARPLAY), `librghook-entry.so` (the same
-fed over TCP, for emulation), the clusterhud service for Entry Evo (`libclusterhud-svc.so`, `clusterhud.version`, the optional
-`clusterhud.service`). The NBT Evo `plugin/` stays built against clusterhud 0.3.0 (`./build.sh` with that checkout).
+fed over TCP, for emulation), the clusterhud service for Entry Evo (`libclusterhud-svc.so`, `libchs-tool.so`, `clusterhud.version`,
+the optional `clusterhud.service`). The NBT Evo `plugin/` is built by `./build.sh` from the same checkout (`./build.sh` there).
 
 ## Run (2026-12-10)
 
@@ -36,7 +42,7 @@ guest: the clusterhud service (`CHS_KEEP=1 CHS_MOST_HOSTS=101`), then
 Result: the HUD showed "Baker Street", the distance and the right-turn arrow with its lanes; at the route's end (Arrived, NoRouteSet) the
 picture was taken back.
 
-## Inside Cinemo's CARPLAY: librghook-cinemo.so (src/rgcinemo.c)
+## Inside Cinemo's CARPLAY: librghook-cinemo.so (src/entrynav2/rgcinemo.c)
 
 Cinemo (002_079) implements iAP2 route guidance completely; CARPLAY never turns it on. The preload (`LD_PRELOAD` into CARPLAY)
 interposes `CinemoCreateIAP`, swaps the new ICinemoIAP's `Open` (vtable +0x14, in a copy of the vtable) and in it:
@@ -115,7 +121,34 @@ the unit's GPU-only ExecStartPre cleared by a /run override): check, install, re
 carplay with the library loaded, guard (3 early ends -> safe mode, logged), disable / enable / reset-guard, status, uninstall,
 restore of the uninstall backup (identical files), restore of the pre-install backup (= uninstall). Not tried on a car.
 
+## The settings menu: libCarPlayMenu.so (src/entrynav2/cpmentry.cpp)
+
+The menu of NBT Evo (`plugin/`, src/cpm.cpp) is an HMI plugin app; its Entry Evo counterpart is built by `./build.sh entrynav2`
+into `plugin/entrynav2/` (the library, `CarPlayMenu.xml`, `CarPlayMenu.manifest`, the text and image databases from
+src/entrynav2/menu/) and `carplay-advanced-entrynav2.sh install` offers to put it in `/opt/hmi/data/ro/Plugins/CarPlayMenu/`
+(Step 5, asked for separately; / writable only for that folder). A plugin app on this HU is what the EntryNav2-Android-Auto
+project (Jiraiya43) has running: the framework's names of libAppFramework.A / libCoreFramework.A, the app's vtable copied with
+onInit / onError / onFinalize replaced (the plugin looks up where they are at run time and declines to start if it cannot find
+them). Its folder is where HmiMain3D looks for plugin apps (`-ro=/opt/hmi/data/ro` + `/Plugins`); the writable one under
+/var/local is noexec.
+
+- The row "CarPlay Advanced Settings" in the Media menu (native state 20, after focus 2270: the place of that project's row), one
+  page: `CarPlay directions in the HUD` (the library's `disabled` file, inverted: applies after a restart of the unit), `Fill
+  toward the turn` (`hud_fill`), `Blink near the turn` (`hud_blink`), `HUD debug log` (`hud_debug`). The files are in the hook's
+  cfg folder (`/opt/app/cisu/carplay-advanced/cfg`), which rgchs.c reads when its worker starts: nothing to restart.
+- Checkboxes only (raAction + raBoolModel): radio buttons are not tried on this HU. English in every language.
+- Log `/dev/shm/carplaymenu.log`. Crash guard `/var/local/data/carplaymenu/guard`: three starts of the HMI in a row that came
+  back inside 4 minutes of boot = the app is not created until the file is gone (`reset-guard`, a new install, `uninstall`).
+- Checked on the PC (2026-12-18): the build with every name the plugin needs looked up in the unit's own libraries; the ids of the
+  XML against the code. On the bench (2026-12-18, a unit with Android Auto's and the Reboot-iDrive plugins in place): the first
+  build hung the HMI in bmw::PluginApp's constructor (core tHMI_App.258): bmw::BasicString had been declared as a plain class,
+  so it went into the constructor as its handle where the framework looks for the handle's address. With its copy constructor
+  and destructor declared it is passed as the framework expects: the app is created (slots onInit / onError / onFinalize 22 / 21
+  / 23), `onInit` returns true, the HMI runs on (5 minutes watched, no core). Not seen yet: the row in the Media menu and the
+  checkboxes writing their files (the bench screen has to be turned to them by hand).
+
 ## Not done
 
 - A car test of librghook-cinemo.so with an iPhone, and the systemd drop-in that preloads it into CARPLAY.
-- Menu switches (read from `RGHOOK_CFG`, `<home>/cfg`), a car.
+- The settings menu on a unit (above).
+- The other switches of the NBT Evo menu (effect colour, car and HUD type): radio buttons on this HU.

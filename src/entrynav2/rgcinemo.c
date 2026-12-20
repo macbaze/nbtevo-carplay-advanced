@@ -301,6 +301,187 @@ static void *start_thread(void *a) {
   }
   return 0;
 }
+
+/* ---- car position to the phone ("Send car positioning data to CarPlay": the switch file gps in the cfg folder) -------------------
+   CARPLAY composes NMEA from the car's fix and hands it to Cinemo only while its own gate lets it (LocationInformationTrigger ->
+   CallSendLocationInfo, CARPLAY 0x1c2378: connection state 7, else error 13). In the car (2026-11-21) valid sentences were composed
+   and the phone still took none; which of the two it was was never seen. Here the hook sends by itself, past that gate: the vtable
+   slot +0x38 of the ICinemoIAP (SendLocationInformation(int count, const char **sentences); the libNmeSDK C wrapper
+   ICinemoIAP_SendLocationInformation calls the same slot), once a second, $GPRMC and $GPGGA composed from the fix in CARPLAY's
+   compose record (+0x68 lat, +0x70 lon, +0x78 alt, doubles; the record at CARPLAY 0x4a74c0). Cinemo makes the iAP2 NMEA
+   information of them and writes it to the Wi-Fi link (NmeIAP2::SendLocationInformation, libNmeVfs 0x14e0a0: the sentence type
+   by its 4th character, G / R / H). Speed, course, time and date come from the same record, where cbCourseSend takes them
+   (CARPLAY 0x1c0320: +0x158 speed m/s x 1.948, +0x160 course, valid by bits 0 and 2 of +0x164; +0x168 hour, minute, second,
+   +0x170 day, month, year). Without a usable time there, the unit's clock. Every answer Cinemo gives is logged when it changes
+   (0 = sent). Nothing is sent while the switch file is absent. */
+typedef CinemoError (*sendloc_fn)(void *self, int count, const char **sentences);
+static void **iap_vt;   /* the SDK's own vtable of the ICinemoIAP */
+static int gps_started;
+extern long time(long *);
+static double gps_abs(double v) { return v < 0 ? -v : v; }
+static void *link_obj; /* defined with the link hook below: the transport that carries iAP2 */
+
+/* the switch file gps in the folder RGHOOK_CFG (the menu writes it; absent = off) */
+static int gps_switch(void) {
+  char p[192];
+  const char *d = getenv("RGHOOK_CFG");
+  int fd;
+  if (!d || !*d)
+    return 0;
+  snprintf(p, sizeof p, "%s/gps", d);
+  fd = l_open(p, 0);
+  if (fd < 0)
+    return 0;
+  r_close(fd);
+  return 1;
+}
+
+static const char **gps_example(void) { /* two sentences as the gps thread composes them (the self test) */
+  static char rmc[] = "$GPRMC,120000.00,A,5953,N,3016,E,0.00,0.00,010121,,,", gga[] = "$GPGGA,120000.00,5953.00000,N,3016.00000,E,1,08,1.0,9.5,M,0.0,M,,";
+  static const char *s[2] = { rmc, gga };
+  return s;
+}
+
+/* the load address of CARPLAY's executable mapping: the compose record's address is relative to it (the file runs at
+   0x76b6e000 on the bench), from /proc/self/maps: "<start>-<end> r-xp ... /opt/app/usr/MediaPlayer/bin/CARPLAY" */
+static unsigned long gps_base(void) {
+  char b[4096];
+  int fd = l_open("/proc/self/maps", 0);
+  if (fd < 0)
+    return 0;
+  long n = l_read(fd, b, sizeof b - 1);
+  r_close(fd);
+  if (n <= 0)
+    return 0;
+  b[n] = 0;
+  unsigned long best = 0;
+  char *p = b, *end = b + n;
+  while (p < end) {
+    char *e = p;
+    while (e < end && *e != '\n')
+      e++;
+    unsigned long v = 0;
+    char *q = p;
+    int digits = 0, rx = 0;
+    while (q < e && *q != '-') {
+      int c = *q++;
+      v = v * 16 + (unsigned)(c <= '9' ? c - '0' : (c | 32) - 'a' + 10);
+      digits++;
+    }
+    for (char *s = q; s + 6 <= e; s++)
+      if (s[0] == ' ' && s[1] == 'r' && s[2] == '-' && s[3] == 'x' && s[4] == 'p' && s[5] == ' ') {
+        rx = 1;
+        break;
+      }
+    if (rx && digits == 8 && e - p >= 8 && !memcmp(e - 8, "/CARPLAY", 8))
+      best = v;
+    p = e + 1;
+  }
+  return best;
+}
+
+/* the compose record's fix (lat, lon, alt) when CARPLAY is the build its address is known for: three code words that the
+   compose fix of 2026-11 (patches/CARPLAY.cpwifi) changes tell stock from fixed, anything else is not touched */
+static double *gps_record(void) {
+  static double *rec;
+  static int tried;
+  if (tried)
+    return rec;
+  tried = 1;
+  unsigned long b = gps_base();
+  const volatile u32 *w1 = (const volatile u32 *)(b + 0x1bf6ec), *w2 = (const volatile u32 *)(b + 0x1bf6f8),
+                  *w3 = (const volatile u32 *)(b + 0x1c29c8);
+  if (!b)
+    log_text("gps: CARPLAY's executable mapping not found in /proc/self/maps: nothing is sent\n");
+  else if (*w1 == 0x0a000080 && *w2 == 0xe595112c && *w3 == 0xe2803f4e)
+    rec = (double *)(b + 0x4a74c0), log_text("gps: CARPLAY is the stock build: the fix is read from its compose record\n");
+  else if (*w1 == 0xe1a00000 && *w2 == 0xe3a01007 && *w3 == 0xe2803068)
+    rec = (double *)(b + 0x4a74c0), log_text("gps: CARPLAY carries the compose fix of 2026-11: the fix is read from its compose record\n");
+  else
+    log_text("gps: CARPLAY is not the build the compose record's address is known for: nothing is sent\n");
+  return rec;
+}
+
+static void *gps_thread(void *a) {
+  (void)a;
+  char t[224], rmc[96], gga[112], la[20], lo[20], date[8], cs[16];
+  const char *s[2] = { rmc, gga };
+  int last = -2, n = 0, on = 0, waiting = 0;
+  unsigned sec;
+  for (;;) {
+    usleep(1000000);
+    if (!gps_switch()) { /* off: no switch file */
+      if (on)
+        log_text("gps: off\n");
+      on = 0, last = -2, n = 0, waiting = 0;
+      continue;
+    }
+    if (!link_obj) { /* the switch is on, but no iAP2 link is open yet: nothing can be sent. Said once, so that a log without
+                        a "gps: on" line tells the two apart (the car of 2026-12-18 logged nothing at all here) */
+      if (!waiting)
+        log_text("gps: the switch is on, but no iAP2 link is open yet (no CarPlay session since CARPLAY started): nothing is sent\n");
+      waiting = 1, on = 0, last = -2, n = 0;
+      continue;
+    }
+    waiting = 0;
+    if (!on) {
+      log_text("gps: on (switch file gps): the car's fix is sent to the phone once a second\n");
+      on = 1;
+    }
+    double *rec = gps_record();
+    double lat = rec ? rec[0x68 / 8] : 0, lon = rec ? rec[0x70 / 8] : 0, alt = rec ? rec[0x78 / 8] : 0;
+    if (!rec || lat != lat || lon != lon || gps_abs(lat) > 90 || gps_abs(lon) > 180) {
+      if (last != -1) {
+        snprintf(t, sizeof t, "gps: no usable fix in CARPLAY's compose record (%.4f, %.4f)\n", lat, lon);
+        log_text(t);
+      }
+      last = -1;
+      continue;
+    }
+    /* speed (m/s, x 1.948 = knots) and course (degrees) as cbCourseSend takes them: raw, and valid by the flag bits of +0x164,
+       inside the limits the composer tests (999.9 knots, 359.9 degrees); time and date as it prints them */
+    const volatile u32 *fl = (const volatile u32 *)((const char *)rec + 0x164);
+    const volatile float *spd = (const volatile float *)((const char *)rec + 0x158), *crs = (const volatile float *)((const char *)rec + 0x160);
+    const volatile unsigned char *tm = (const volatile unsigned char *)rec + 0x168;
+    float knots = (*fl & 1) ? (float)(*spd * 1.948) : 0.0f, deg = (*fl & 4) ? *crs : 0.0f;
+    int course_ok = deg == deg && deg >= 0 && deg < 359.9f;
+    if (!(knots == knots && knots >= 0 && knots < 999.9f))
+      knots = 0.0f;
+    unsigned hh = tm[0], mm = tm[1], ss = tm[2], dd = tm[8], mo = tm[9];
+    unsigned yr = tm[10] | (unsigned)tm[11] << 8;
+    int clock_ok = hh < 24 && mm < 60 && ss < 60 && dd >= 1 && dd <= 31 && mo >= 1 && mo <= 12 && yr >= 2000 && yr <= 2099;
+    if (!clock_ok) { /* the fix carries no time (not yet, or the unit's clock): the unit's clock */
+      long now = time(0), days = now / 86400 - (now < 0 && now % 86400 ? 1 : 0);
+      long z = days + 719468, era = (z >= 0 ? z : z - 146096) / 146097, doe = z - era * 146097;
+      long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+      long mp = (5 * doy + 2) / 153, m = mp + (mp < 10 ? 3 : -9), y = yoe + era * 400 + (m <= 2);
+      sec = (unsigned)(now - days * 86400), hh = sec / 3600, mm = sec / 60 % 60, ss = sec % 60;
+      dd = (unsigned)(doy - (153 * mp + 2) / 5 + 1), mo = (unsigned)m, yr = (unsigned)(y % 100);
+    } else
+      yr %= 100;
+    double alat = gps_abs(lat), alon = gps_abs(lon);
+    snprintf(la, sizeof la, "%02d%08.5f", (int)alat, (alat - (int)alat) * 60);
+    snprintf(lo, sizeof lo, "%03d%08.5f", (int)alon, (alon - (int)alon) * 60);
+    snprintf(date, sizeof date, "%02u%02u%02u", dd, mo, yr);
+    /* RMC as CARPLAY's own composer (0x3e8f74) prints it: time, A, latitude, N / S, longitude, E / W, knots, course, date, three
+       empty fields - twelve, without a checksum (the stock sentences have none either) */
+    snprintf(rmc, sizeof rmc, "$GPRMC,%02u%02u%02u.00,A,%s,%c,%s,%c,%.3f,%s,%s,,,", hh, mm, ss, la, lat < 0 ? 'S' : 'N', lo,
+             lon < 0 ? 'W' : 'E', knots, course_ok ? (snprintf(cs, sizeof cs, "%.4f", deg), cs) : "", date);
+    snprintf(gga, sizeof gga, "$GPGGA,%02u%02u%02u.00,%s,%c,%s,%c,1,08,1.0,%.1f,M,0.0,M,,", hh, mm, ss, la, lat < 0 ? 'S' : 'N', lo,
+             lon < 0 ? 'W' : 'E', alt);
+    int r = iap_vt && start_iap ? ((sendloc_fn)iap_vt[0x38 / 4])(start_iap, 2, s) : -1;
+    n++;
+    if (r != last) {
+      snprintf(t, sizeof t, "gps: SendLocationInformation -> %d (0 = sent), %s\n", r, rmc);
+      log_text(t);
+      last = r;
+    } else if (r == 0 && n % 30 == 0) {
+      snprintf(t, sizeof t, "gps: %d sends so far, %s\n", n, rmc);
+      log_text(t);
+    }
+  }
+  return 0;
+}
 static CinemoError my_open(void *self, const void *url, u32 flags, struct CinemoIAPConfig *cfg, void *attrs) {
   if (cfg && !getenv("RGHOOK_CINEMO_OFF")) {
     if (cfg->identify)
@@ -314,6 +495,11 @@ static CinemoError my_open(void *self, const void *url, u32 flags, struct Cinemo
     start_iap = self;
     int t;
     pthread_create(&t, 0, start_thread, 0);
+    if (!gps_started) {
+      gps_started = 1;
+      log_text("gps: the thread starts with the first CarPlay session (it sends while the switch file gps exists)\n");
+      pthread_create(&t, 0, gps_thread, 0);
+    }
   }
   return r;
 }
@@ -332,6 +518,8 @@ CinemoError CinemoCreateIAP(void **pp) {
   if (!copy)
     return r;
   memcpy(copy, vt - 2, (2 + 69) * sizeof(void *));
+  if (!iap_vt)
+    iap_vt = vt; /* the SDK's own: slot +0x38 SendLocationInformation, called by the gps thread */
   if (!real_open)
     real_open = (open_fn)vt[0x14 / 4];
   if (!real_start)
@@ -476,6 +664,10 @@ static void *selftest(void *a) {
              real_start ? real_start(iap, 1, (const u16[]){ RGD_ID }) : -1);
     log_text(t);
   }
+  /* the same call on the iAP object that is not open: the slot and its arguments, as the gps thread uses them */
+  if (iap)
+    logf2("gps: SendLocationInformation before Open -> %s%d (any error but no crash is the point)\n", "",
+          iap_vt ? ((sendloc_fn)iap_vt[0x38 / 4])(iap, 2, gps_example()) : -1);
   /* the route, as Cinemo would hand it over: two maneuvers, then updates counting down */
   static u16 cid[1] = { RGD_ID };
   struct CinemoRGManeuver m;

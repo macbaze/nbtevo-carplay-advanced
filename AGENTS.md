@@ -67,12 +67,13 @@ was found in the car, and the rules for changing it. README.md is the short user
 | `src/textfit.h` | A street fitted to a text field by its width (Helvetica advances, USPS short forms, trailing words, a cut): used by `kombi.h` (the KOMBI's HUD field) and `hud.h` (the 6WB's street line, 1.5.4; its full width 1.5.5). Freestanding, no dependencies. |
 | `src/kombi.h` | Directions on an Ethernet KOMBI: SOME/IP 0xB006 graph, client, display state machine (NBT-AAD port). |
 | `src/kombitemplate.h` | NBT-AAD's captured factory route graph, unchanged: do not edit or format. |
-| `src/rghook.c` | `librghook.so`, preloaded into mm-ipod: iAP2 route guidance (identification patch, decode, routeguidance file). |
+| `src/rghook.c` | `librghook.so`, preloaded into mm-ipod: iAP2 route guidance (identification patch, decode, routeguidance file). Its decoder is the Entry Evo one too: `src/entrynav2/rgentry.c` compiles the file in. |
 | `src/rgview.h` | The C interface between `rghook.c` and the C++ senders in mm-ipod (state snapshot, file helpers, kicks, markers, watcher). |
 | `src/rgkombi.cpp` | The KOMBI sender in mm-ipod (`librghook-kombi.so`, `-both`): worker thread, BMW-route yield, marker. |
 | `src/rgchs.c` | The clusterhud client (the default sender; tried on a computer and in emulation only, never on a car) in mm-ipod (`librghook-chs.so`): `rg_view` -> `struct chs_guidance`, and on drawing areas CarPlay's own `struct chs_drawing` (texts worded as 1.5.x, the menu's HUD effects); worker thread, events. The client library is compiled in from a clusterhud checkout (`CLUSTERHUD_SRC`), never copied here. |
 | `src/rgchsdraw.cpp`, `src/rgchsdraw.h` | `librghook-chs.so`'s picture maker (C++, C interface `rgd_picture`): `hudshapes.h`'s pictures (maneuver, fill / blink tone, lanes, whole polygons) laid out into the area the service reports, within its limits. |
 | `src/rghud.cpp` | The MOST drawing in mm-ipod (`librghook-most.so`, `-both`): `hud.h` hosted there, marker. |
+| `src/entrynav2/` | Entry Evo / EntryNav2 (Linux, Cinemo's CarPlay), the other head unit this tree builds for: `rgcinemo.c` (`librghook-cinemo.so`, preloaded into CARPLAY: the iPhone's route guidance turned on and handed to the decoder of `rghook.c`), `rgentry.c` (`librghook-entry.so`: the decoder compiled in, fed over TCP for emulation), `cpmentry.cpp` + `menu/` (`libCarPlayMenu.so`, the menu as a plugin app of that unit's HMI). With the NBT Evo files they share `rghook.c`'s decoder, `rgchs.c`, `rgchsdraw.cpp` and the pictures. `./build.sh entrynav2` -> `plugin/entrynav2/`; docs/ENTRYEVO.md. |
 | `src/chachapoly.h` | ChaCha20-Poly1305 decryption for the alternate-screen stream (freestanding, 32-bit arithmetic only). |
 | `src/pinch.c` | `libcppinch.so`, preloaded into Connectivity: knob directions, two-finger touchpad HID, rotation as zoom. |
 | `src/probe.cpp` | `libcpprobe.so`: the installer's KOMBI probe, and the clear of an arrow a finished mm-ipod left. |
@@ -93,9 +94,13 @@ was found in the car, and the rules for changing it. README.md is the short user
 ## Build and verify
 
 ```bash
-./build.sh                                   # the pinned LLVM (toolchain.txt; LLVM=<prefix>) -> plugin/*.so, texts zip
+./build.sh                                   # NBT Evo (the default): the pinned LLVM (toolchain.txt; LLVM=<prefix>) -> plugin/*.so, texts zip
+./build.sh entrynav2                         # Entry Evo / EntryNav2 from the same tree (TARGET=entrynav2 too) -> plugin/entrynav2/
+./build.sh all                               # both head units
 python3 -m unittest discover -s tests        # about 3 minutes; installer tests run under sh and ksh
 ```
+
+- **Two head units, one tree.** The clusters and HUDs are the same with NBT Evo and Entry Evo / EntryNav2, so everything above the head unit's own hooks is written once and built for both (`./build.sh all`): `rghook.c`'s decoder, `rgchs.c`, `rgchsdraw.cpp`, the pictures. The low level differs and lives apart: the NBT Evo files stay where they are in `src/` (QNX, mm-ipod, the HMI plugin `cpm.cpp`), Entry Evo's are in `src/entrynav2/` (Linux, Cinemo). Nothing of Entry Evo needs a branch of its own: `build.sh` takes the head unit as its target (the first argument or `TARGET=`), and so does clusterhud's `build.sh` (`./build.sh entrynav2` there first: its `plugin/entrynav2/` is copied in). The Entry Evo build links against the unit's own libraries (`ENTRY_ROOTFS`, a copy of its root file system). docs/ENTRYEVO.md.
 
 - **Toolchain** (`toolchain.txt`, `toolchain.sh`, sourced by `build.sh`; `~/Work/clusterhud`'s build.sh has the same pair): one upstream LLVM, now
   23.1.7: clang, ld.lld, llvm-objdump / -nm / -objcopy / -strip / -readelf from the same prefix. `LLVM=<prefix>` (default: Homebrew's

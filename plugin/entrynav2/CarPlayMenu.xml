@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Entry Evo settings menu of CarPlay Advanced: what HmiMain3D makes of it is plugin/entrynav2/libCarPlayMenu.so
+     (src/entrynav2/cpmentry.cpp); this description and the two databases are read by the HMI itself (DescFile, TextDBFile, ImageDBFile).
+     The ids the code uses are in rhmi_ids.hpp: they follow this file, which the car parses.
+     The entry button sits in the Media menu (native state 20) after focus 2270, where the EntryNav2-Android-Auto project's app puts
+     its row on this HU; the structure of the app (entry button with a preview, one page with checkboxes and labels) is that
+     project's hmiapp/EntryAad.xml, reduced to what the settings need. The checkboxes are raAction + raBoolModel, as on NBT Evo
+     (plugin/CarPlayMenu.xml); radio buttons are not used here yet (not tried on this HU).
+     Texts: make_db.py (CarPlayMenu_ALL_Texts.zip); the entry row's icon: image 55001 of CarPlayMenu_ALL_Images.zip
+     (src/menu_icon.png), 55002 the preview, a transparent picture.
+     The page (state 10) is a LT_State_Wide state (widgetName): a stock RHMI state whose list follows the screen - 1269 px of
+     1440 on the 8.8" unit, 800 of 972 on the 6.5" one (constregistry: screenW, smallScreenW, listWideW). The state a plugin
+     app gets without it (LT_State_A4A) has a list of 729 px on every screen: half of the 8.8" screen, the right half empty and
+     long texts cut (car, 2026-12-18).
+     The row "Test directions in the cluster and HUD" runs the hook library's own self test (cpmentry.cpp), not the service's
+     colour-bars picture: a picture is refused on a unit whose only 0x82 terminal is the 126 x 77 one, where the guidance
+     drawings do go through (car, 2026-12-18). -->
+<pluginApps>
+  <pluginApp applicationType="Custom" applicationWeight="200" entryButtonFocusID="32762" insertAfterFocusID="2270" insertStateID="20" text="CarPlay Advanced Settings">
+    <comment/>
+    <entryButton action="2" id="1" model="3" imageModel="4" previewModel="13">
+      <properties/>
+    </entryButton>
+    <actions>
+      <raAction id="2"/>
+      <raAction id="21"/>
+      <raAction id="22"/>
+      <raAction id="23"/>
+      <raAction id="24"/>
+      <raAction id="25"/>
+      <raAction id="26"/>
+    </actions>
+    <models>
+      <textIdModel id="3" textId="1">
+        <synonyms/>
+      </textIdModel>
+      <imageIdModel id="4" imageId="55001"/>
+      <imageIdModel id="12" imageId="55002"/>
+      <raPreviewModel id="13" modelType="StatePreview" previewState="11"/>
+      <textIdModel id="30" textId="30">
+        <synonyms/>
+      </textIdModel>
+      <raBoolModel id="34"/>
+      <raBoolModel id="38"/>
+      <raBoolModel id="42"/>
+      <raBoolModel id="46"/>
+      <raBoolModel id="48"/>
+      <textIdModel id="35" textId="10">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="36" textId="11">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="37" textId="12">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="39" textId="13">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="80" textId="20">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="81" textId="21">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="82" textId="14">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="83" textId="15">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="84" textId="16">
+        <synonyms/>
+      </textIdModel>
+      <textIdModel id="85" textId="17">
+        <synonyms/>
+      </textIdModel>
+      <raIntModel id="40" modelType="NativeStateID" value="1"/>
+    </models>
+    <events>
+      <focusEvent id="50" targetModel="40"/>
+      <focusEvent id="51" target="10"/>
+    </events>
+    <hmiStates>
+      <hmiState id="10" widgetName="LT_State_Wide" text="CarPlay Advanced Settings" textModel="3">
+        <components>
+          <checkbox action="21" id="61" model="34" text="CarPlay directions in the HUD" textModel="35"/>
+          <label id="90" model="80"/>
+          <separator id="66"/>
+          <checkbox action="22" id="62" model="38" text="Fill toward the turn" textModel="36"/>
+          <checkbox action="23" id="63" model="42" text="Blink near the turn" textModel="37"/>
+          <checkbox action="24" id="64" model="46" text="HUD debug log" textModel="39"/>
+          <checkbox action="26" id="65" model="48" text="Send car positioning data to CarPlay" textModel="84"/>
+          <label id="93" model="85"/>
+          <separator id="67"/>
+          <label id="91" model="81"/>
+          <separator id="68"/>
+          <button action="25" id="69" model="82" imageModel="4" text="Test directions in the cluster and HUD" textModel="82"/>
+          <label id="92" model="83"/>
+        </components>
+      </hmiState>
+      <hmiState id="11" text="CarPlay Advanced Settings" textModel="3">
+        <components>
+          <image id="70" model="12">
+            <properties>
+              <property id="3" value="true"/>
+              <property id="9" value="549"/>
+              <property id="10" value="484"/>
+              <property id="20" value="0"/>
+              <property id="21" value="0"/>
+            </properties>
+          </image>
+        </components>
+      </hmiState>
+    </hmiStates>
+  </pluginApp>
+</pluginApps>

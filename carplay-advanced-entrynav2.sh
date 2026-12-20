@@ -5,21 +5,29 @@
 #   ./carplay-advanced-entrynav2.sh [--host 169.254.1.0] [--port 22] [--key <file>] [action]
 #
 # actions:  check        read-only: the unit, its Cinemo version, space, the files' loader check (nothing is changed)
-#           install      check, backup, files on /opt/app/cisu, one systemd drop-in for CARPLAY on /, restart (default)
-#           status       what is installed, whether CARPLAY has the library loaded, the crash guard, the last log lines
+#           install      check, backup, files on /opt/app/cisu, one systemd drop-in for CARPLAY on /, the settings menu in the HMI
+#                        (asked for; a folder on /), restart (default)
+#           status       what is installed, whether CARPLAY has the library loaded and the HMI the menu, the crash guards, the last
+#                        log lines
 #           disable      switch it off without touching /: a "disabled" file on /opt/app/cisu (CARPLAY then runs untouched)
 #           enable       remove that file
-#           reset-guard  leave the crash guard's safe mode (after 3 CARPLAY starts that ended within 60 s)
-#           uninstall    backup, remove the drop-in (/ rw only for that), remove our folders, restart
-#           restore <BACKUP/...>  put back exactly what a backup holds (our folders and the drop-in folder as they were)
+#           reset-guard  leave the crash guards' safe modes (after 3 CARPLAY starts that ended within 60 s; after 3 starts of
+#                        the HMI in a row that came back inside 4 minutes with the menu)
+#           uninstall    backup, remove the drop-in and the menu (/ rw only for that), remove our folders, restart
+#           restore <BACKUP/...>  put back exactly what a backup holds (our folders, the drop-in folder and the menu folder as
+#                        they were)
 #
 # What is on the head unit afterwards (nothing else is touched):
-#   /opt/app/cisu/carplay-advanced/   librghook-cinemo.so, version, cfg/, state/ (crash guard), .installed-by-carplay-advanced
+#   /opt/app/cisu/carplay-advanced/   librghook-cinemo.so, version, cfg/ (the menu's switch files), state/ (crash guard),
+#                                     .installed-by-carplay-advanced
 #   /opt/app/cisu/clusterhud/         the clusterhud service (libclusterhud-svc.so, version, prefs/ state/ users/), the same marker
 #   /etc/systemd/system/CARPLAY.service.d/50-carplay-advanced.conf   LD_PRELOAD of the library into CARPLAY: the only file on the
 #                                     read-only system. If the library is missing, CARPLAY starts as before (the loader skips it); a
 #                                     firmware update that replaces / simply drops the drop-in.
-# Backups: before any change, a copy of everything the run may change (our two folders, the CARPLAY drop-in folder) and
+#   /opt/hmi/data/ro/Plugins/CarPlayMenu/   the settings menu (libCarPlayMenu.so, CarPlayMenu.xml, .manifest, the text and image
+#                                     databases): a plugin app HmiMain3D loads at its start, the row "CarPlay Advanced Settings" in
+#                                     the Media menu. Only when asked for at the install; on the read-only system too.
+# Backups: before any change, a copy of everything the run may change (our folders, the CARPLAY drop-in folder, the menu folder) and
 # the unit's identity (version, hashes of the CARPLAY unit, program and Cinemo, mounts) goes to BACKUP/<time>-<action>-before/ next to this script (backup.tar + manifest.txt).
 #
 # The root password is asked for by ssh (it is not part of this project). Car parked, ignition on, for the whole run. If the run stops
@@ -44,7 +52,14 @@ MARK=.installed-by-carplay-advanced
 TMP=/tmp/carplay-advanced-entrynav2
 CINEMO=/usr/local/lib/cinemo
 FILES_CP="librghook-cinemo.so"
-FILES_CHS="libclusterhud-svc.so clusterhud.version"
+FILES_CHS="libclusterhud-svc.so clusterhud.version libchs-tool.so"   # the tool: the menu's "Test picture in the HUD" runs it
+# the settings menu (a plugin app of the HMI): where the HMI looks for plugin apps on this unit (its -ro folder + /Plugins), as the
+# EntryNav2-Android-Auto project installs its app; new folders only, on the read-only system
+MENU_DIR=/opt/hmi/data/ro/Plugins/CarPlayMenu
+MENU_LIB=libCarPlayMenu.so
+FILES_MENU="$MENU_LIB CarPlayMenu.xml CarPlayMenu.manifest CarPlayMenu_ALL_Texts.zip CarPlayMenu_ALL_Images.zip"
+MENU_GUARD=/var/local/data/carplaymenu/guard  # the menu's crash guard (the HMI starts that loaded it, as seconds since boot)
+MENU_OK=0                                     # 1: the menu's files passed the loader check on this unit (this run)
 
 # The Cinemo builds the library was written for (its struct layouts and vtable slots come from them). md5 of libNmeSDK.so,
 # libNmeBaseClasses.so, cinemo/libNmeVfs.so, then the firmware. Both builds checked by disassembly to have the same layouts.
@@ -122,7 +137,7 @@ ro_root() {
 LOCAL_OK=
 local_files() {
   [ -n "$LOCAL_OK" ] && return 0
-  for f in $FILES_CP $FILES_CHS; do [ -s "$PLUGIN/$f" ] || die "missing $PLUGIN/$f (./build_entrynav2.sh builds them)"; done
+  for f in $FILES_CP $FILES_CHS $FILES_MENU; do [ -s "$PLUGIN/$f" ] || die "missing $PLUGIN/$f (./build.sh entrynav2 builds them)"; done
   LOCAL_OK=1
 }
 VERSION_LINE=
@@ -161,8 +176,8 @@ upload_and_test() {
   local_files
   step "Step 2 - copying the files to the head unit's memory ($TMP, RAM) and testing them there (nothing is installed)"
   rsh "rm -rf $TMP && mkdir -p $TMP" || die "cannot write to /tmp"
-  for f in $FILES_CP $FILES_CHS; do put "$PLUGIN/$f" "$TMP/$f" || die "copy of $f failed"; done
-  ( cd "$PLUGIN" && md5sum $FILES_CP $FILES_CHS 2>/dev/null || md5 -r $FILES_CP $FILES_CHS ) | awk '{print $1"  "$2}' > "$WORK/MD5SUMS"
+  for f in $FILES_CP $FILES_CHS $FILES_MENU; do put "$PLUGIN/$f" "$TMP/$f" || die "copy of $f failed"; done
+  ( cd "$PLUGIN" && md5sum $FILES_CP $FILES_CHS $FILES_MENU 2>/dev/null || md5 -r $FILES_CP $FILES_CHS $FILES_MENU ) | awk '{print $1"  "$2}' > "$WORK/MD5SUMS"
   put "$WORK/MD5SUMS" "$TMP/MD5SUMS"
   rsh "cd $TMP && md5sum -c MD5SUMS" >/dev/null || die "the copies on the head unit differ from the files here"
   ok "copied and read back"
@@ -176,6 +191,14 @@ $bad"
   rsh "RGCINEMO_HOME=$TMP/home RGHOOK_LOG=$TMP/test.log RGHOOK_PPS=$TMP/test.rg LD_PRELOAD=$TMP/librghook-cinemo.so /bin/true" \
     || die "the library does not load cleanly here" # (its own log: the one in /dev/shm belongs to CARPLAY's user)
   ok "the library loads and unloads cleanly"
+  # the menu: the unit's loader against the HMI's libraries too (the plugin leaves the HMI framework's names to the HMI, which has
+  # them loaded). It is not loaded into anything here, and a miss is no reason to stop: the menu is left out of this install
+  bad=$(rsh "cd $TMP; LD_TRACE_LOADED_OBJECTS=1 LD_WARN=yes LD_BIND_NOW=yes LD_LIBRARY_PATH=/opt/hmi/lib:/usr/local/lib:/usr/lib:/lib \
+    /lib/ld-linux-armhf.so.3 ./$MENU_LIB 2>&1 | grep -E 'not found|undefined symbol'")
+  if [ -z "$bad" ]; then MENU_OK=1; ok "the menu plugin: the unit's loader finds every library and name (the HMI's included)"; else
+    MENU_OK=0; note "the menu is left out of this install: the unit's loader misses something the plugin needs:"
+    printf '%s\n' "$bad" | sed 's/^/     /'
+  fi
 }
 
 # ---- backup ----------------------------------------------------------------------------------------------------------------------------
@@ -184,7 +207,7 @@ backup() { # backup <action>
   step "Backup - a copy of everything this run may change, to this computer"
   BACKUP_DIR=$LOCAL_BACKUPS/$(date +%Y%m%d-%H%M%S)-$1-before
   mkdir -p "$BACKUP_DIR" || die "cannot create $BACKUP_DIR"
-  paths=$(rsh "for p in $CP_HOME $CHS_HOME $DROPIN_DIR; do [ -e \$p ] && echo \$p; done" | tr '\n' ' ')
+  paths=$(rsh "for p in $CP_HOME $CHS_HOME $DROPIN_DIR $MENU_DIR; do [ -e \$p ] && echo \$p; done" | tr '\n' ' ')
   {
     echo "carplay-advanced-entrynav2 backup, $(date), action $1, host $HOST"
     echo "firmware stamp: $(rsh 'head -n 1 /etc/version')"
@@ -219,7 +242,7 @@ install_files() {
     cd $CP_HOME; for f in $FILES_CP; do [ \"\$(md5sum < .\$f.new)\" = \"\$(md5sum < $TMP/\$f)\" ]; done
     cd $CHS_HOME; for f in $FILES_CHS; do [ \"\$(md5sum < .\$f.new)\" = \"\$(md5sum < $TMP/\$f)\" ]; done
     cd $CP_HOME; for f in $FILES_CP; do mv -f .\$f.new \$f; chmod 755 \$f; done
-    cd $CHS_HOME; for f in $FILES_CHS; do mv -f .\$f.new \$f; done; chmod 755 libclusterhud-svc.so
+    cd $CHS_HOME; for f in $FILES_CHS; do mv -f .\$f.new \$f; done; chmod 755 libclusterhud-svc.so libchs-tool.so
     chmod 755 $CP_HOME $CP_HOME/cfg $CHS_HOME
     chmod 777 $CP_HOME/state $CHS_HOME/prefs $CHS_HOME/state $CHS_HOME/users
     rm -f $CP_HOME/state/guard
@@ -251,6 +274,31 @@ install_dropin() {
   rsh "systemctl show CARPLAY.service -p Environment | grep -q librghook-cinemo" && ok "systemd has the preload for CARPLAY" \
     || note "systemd does not show the preload yet (it will after the restart)"
 }
+install_menu() {
+  [ $MENU_OK = 1 ] || return 0
+  step "Step 5 - the settings menu in the HMI (optional)"
+  say "   $MENU_DIR: $FILES_MENU"
+  say "   The row \"CarPlay Advanced Settings\" in the Media menu, with: CarPlay directions in the HUD (on / off), Fill toward the turn,"
+  say "   Blink near the turn, HUD debug log. The HMI loads the app when it starts. / is made writable only for this folder, then"
+  say "   read-only again. Should the HMI not come up with it three times in a row, the app stays out by itself from then on"
+  say "   (remove $MENU_GUARD to let it in again; 'uninstall' always removes the folder)."
+  ask "Install the menu?" || { note "no menu (the directions work without it: the same switches are files in $CP_HOME/cfg)"; return 0; }
+  was_ro=0; root_is_ro && was_ro=1
+  [ $was_ro = 1 ] && rw_root
+  rsh "set -e
+    mkdir -p $MENU_DIR
+    for f in $FILES_MENU; do cp $TMP/\$f $MENU_DIR/.\$f.new; done
+    sync
+    cd $MENU_DIR; for f in $FILES_MENU; do cmp -s .\$f.new $TMP/\$f; done
+    for f in $FILES_MENU; do mv -f .\$f.new \$f; done
+    chmod 755 $MENU_DIR $MENU_LIB; chmod 644 CarPlayMenu.xml CarPlayMenu.manifest CarPlayMenu_ALL_Texts.zip CarPlayMenu_ALL_Images.zip
+    touch $MARK; sync; rm -rf /var/local/data/carplaymenu" \
+    || { ro_root; die "the menu's folder could not be written (the rest stays installed; 'uninstall' removes it)"; }
+  ro_root
+  rsh "cd $TMP && for f in $FILES_MENU; do cmp -s \$f $MENU_DIR/\$f || exit 1; done" \
+    || die "a menu file read back from /opt/hmi differs: run 'status', or 'restore BACKUP/${BACKUP_DIR##*/}'"
+  ok "menu in place, read back"
+}
 dropin_text() {
   cat <<EOF
 # CarPlay Advanced (EntryNav2): CarPlay directions in the HUD. Remove this file (and run systemctl daemon-reload) to switch it off;
@@ -261,7 +309,8 @@ EOF
 }
 restart_offer() {
   step "Restart"
-  say "   CARPLAY reads the drop-in when it starts. A restart of the head unit is the clean way (about a minute)."
+  say "   CARPLAY reads the drop-in when it starts, the HMI loads the menu when it starts. A restart of the head unit is the clean way"
+  say "   (about a minute)."
   if ask "Restart the head unit now?"; then
     rsh "rm -rf $TMP; sync; (sleep 2; reboot) >/dev/null 2>&1 &" ; ok "restarting; run '$0 status' once iDrive is back"
   else
@@ -276,7 +325,7 @@ do_install() {
   ask "Checks passed. Make a backup and install?" || { rsh "rm -rf $TMP"; step "Nothing was changed"; exit 0; }
   backup install
   install_files
-  install_dropin && restart_offer || rsh "rm -rf $TMP"
+  if install_dropin; then install_menu; restart_offer; else rsh "rm -rf $TMP"; fi
   step "Done"
   say "   backup: BACKUP/${BACKUP_DIR##*/}   switch off without /: $0 disable   remove: $0 uninstall"
 }
@@ -291,9 +340,15 @@ do_status() {
     echo \"   crash guard: \$(cat $CP_HOME/state/guard 2>/dev/null || echo 'no record') (pending strikes; 3 strikes = safe mode)\"
     p=\$(pidof CARPLAY); echo \"   CARPLAY: \${p:-not running}\"
     [ -n \"\$p\" ] && { grep -q librghook-cinemo /proc/\$p/maps && echo '   library loaded in CARPLAY: yes' || echo '   library loaded in CARPLAY: no'; }
+    echo \"   menu: \$( [ -d $MENU_DIR ] && echo installed || echo no )   switch files in cfg: \$(ls $CP_HOME/cfg 2>/dev/null | tr '\n' ' ')\"
+    h=\$(pidof HmiMain3D); echo \"   HmiMain3D: \${h:-not running}\"
+    [ -n \"\$h\" ] && { grep -q libCarPlayMenu /proc/\$h/maps && echo '   menu loaded in the HMI: yes' || echo '   menu loaded in the HMI: no'; }
+    echo \"   menu crash guard: \$(tr '\n' ' ' < $MENU_GUARD 2>/dev/null) (seconds since boot of the HMI starts that loaded it)\"
     echo \"   / mounted: \$(awk '\$2==\"/\" {print \$4}' /proc/mounts | cut -d, -f1)\"
     echo '   last log lines (/dev/shm/carplay-advanced-rghook.log):'
     tail -n 12 /dev/shm/carplay-advanced-rghook.log 2>/dev/null | sed 's/^/     /'
+    echo '   last menu log lines (/dev/shm/carplaymenu.log):'
+    tail -n 8 /dev/shm/carplaymenu.log 2>/dev/null | sed 's/^/     /'
     true"
 }
 do_disable() {
@@ -304,15 +359,16 @@ do_enable() {
   connect; rsh "rm -f $CP_HOME/disabled && sync" && ok "switched on again from CARPLAY's next start"
 }
 do_reset_guard() {
-  connect; rsh "rm -f $CP_HOME/state/guard && sync" && ok "crash guard reset: the hooks are active again from CARPLAY's next start"
+  connect; rsh "rm -f $CP_HOME/state/guard; rm -rf /var/local/data/carplaymenu; sync" \
+    && ok "crash guards reset: the hooks are active again from CARPLAY's next start, the menu is taken in at the HMI's next start"
 }
 do_uninstall() {
   connect
-  rsh "[ -f $CP_HOME/$MARK ] || [ -f $DROPIN ]" || die "nothing of this project is installed here"
+  rsh "[ -f $CP_HOME/$MARK ] || [ -f $DROPIN ] || [ -d $MENU_DIR ]" || die "nothing of this project is installed here"
   backup uninstall
   step "Uninstall"
-  say "   removes $DROPIN (/ writable only for that), then $CP_HOME and, if this script installed it and no other app"
-  say "   marked it, $CHS_HOME"
+  say "   removes $DROPIN and, if this script installed it, the menu's folder $MENU_DIR (/ writable only for that), then $CP_HOME"
+  say "   and, if this script installed it and no other app marked it, $CHS_HOME"
   ask "Uninstall?" || { step "Nothing was changed"; exit 0; }
   if rsh "[ -f $DROPIN ]"; then
     was_ro=0; root_is_ro && was_ro=1
@@ -322,6 +378,13 @@ do_uninstall() {
     rsh "systemctl daemon-reload" >/dev/null 2>&1
     ok "drop-in removed"
   fi
+  if rsh "[ -f $MENU_DIR/$MARK ]"; then
+    was_ro=0; root_is_ro && was_ro=1
+    [ $was_ro = 1 ] && rw_root
+    rsh "rm -rf $MENU_DIR; rmdir ${MENU_DIR%/*} 2>/dev/null; sync" && ok "menu removed" || note "the menu's folder could not be removed"
+    ro_root
+  fi
+  rsh "rm -rf /var/local/data/carplaymenu"
   rsh "rm -rf $CP_HOME && sync" && ok "$CP_HOME removed"
   if rsh "[ -f $CHS_HOME/$MARK ]"; then rsh "rm -rf $CHS_HOME && sync" && ok "$CHS_HOME removed"; fi
   if ask "Restart the head unit now (CARPLAY still has the library loaded until then)?"; then
@@ -339,7 +402,7 @@ do_restore() {
   connect
   step "Restore from ${RESTORE_FROM}"
   say "   puts back exactly what it holds: $(grep '^--- saved paths' "$RESTORE_FROM/manifest.txt" | sed 's/.*: //')"
-  say "   our folders and the drop-in folder are emptied first; anything else is not touched"
+  say "   our folders, the drop-in folder and the menu folder are emptied first; anything else is not touched"
   ask "Restore?" || { step "Nothing was changed"; exit 0; }
   backup restore
   put "$RESTORE_FROM/backup.tar" /tmp/cpa-restore.tar || die "copy of the backup failed"
@@ -347,7 +410,7 @@ do_restore() {
   rsh "rm -rf $CP_HOME; [ -f $CHS_HOME/$MARK ] && rm -rf $CHS_HOME; true"
   was_ro=0; root_is_ro && was_ro=1
   [ $was_ro = 1 ] && rw_root
-  rsh "rm -rf $DROPIN_DIR; cd / && tar -xf /tmp/cpa-restore.tar && sync" || note "unpacking reported an error: check with 'status'"
+  rsh "[ ! -f $MENU_DIR/$MARK ] || rm -rf $MENU_DIR; rm -rf $DROPIN_DIR; cd / && tar -xf /tmp/cpa-restore.tar && sync" || note "unpacking reported an error: check with 'status'"
   ro_root
   rsh "rm -f /tmp/cpa-restore.tar; systemctl daemon-reload" >/dev/null 2>&1
   ok "restored; restart the head unit for CARPLAY to start as it was"

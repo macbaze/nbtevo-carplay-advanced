@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""entryevo_phone.py: an emulated iPhone for librghook-entry.so (src/rgentry.c) in an emulated Entry Evo.
+"""entryevo_phone.py: an emulated iPhone for librghook-entry.so (src/entrynav2/rgentry.c) in an emulated Entry Evo.
 
 Listens on TCP (default 127.0.0.1:5299; the guest reaches it as 10.0.2.2:5299 through QEMU's user network). The head-unit side sends
 StartRouteGuidanceUpdates (0x5200); this script answers with a route as an iPhone does on NBT Evo: every maneuver (0x5202) and lane set
