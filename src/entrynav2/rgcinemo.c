@@ -343,23 +343,30 @@ static const char **gps_example(void) { /* two sentences as the gps thread compo
 }
 
 /* the load address of CARPLAY's executable mapping: the compose record's address is relative to it (the file runs at
-   0x76b6e000 on the bench), from /proc/self/maps: "<start>-<end> r-xp ... /opt/app/usr/MediaPlayer/bin/CARPLAY" */
+   0x76b6e000 on the bench), from /proc/self/maps: "<start>-<end> r-xp ... /opt/app/usr/MediaPlayer/bin/CARPLAY".
+   The whole file, in a static buffer (128 KB is far over a maps of some 300 lines): the first version read 4095 bytes once and
+   in the car (2026-12-20) CARPLAY itself logged "mapping not found" - its line is not among the first lines, those of the
+   mappings below it. When nothing matches, the first line that names CARPLAY is logged, so that another form of the line is seen. */
+static char gps_maps[128 * 1024];
 static unsigned long gps_base(void) {
-  char b[4096];
+  long n, tot = 0;
   int fd = l_open("/proc/self/maps", 0);
   if (fd < 0)
     return 0;
-  long n = l_read(fd, b, sizeof b - 1);
+  while (tot < (long)sizeof gps_maps - 1 && (n = l_read(fd, gps_maps + tot, sizeof gps_maps - 1 - tot)) > 0)
+    tot += n;
   r_close(fd);
-  if (n <= 0)
+  if (tot <= 0)
     return 0;
-  b[n] = 0;
+  gps_maps[tot] = 0;
+  char *b = gps_maps, *p = b, *end = b + tot, *named = 0;
   unsigned long best = 0;
-  char *p = b, *end = b + n;
+  unsigned lines = 0;
   while (p < end) {
     char *e = p;
     while (e < end && *e != '\n')
       e++;
+    lines++;
     unsigned long v = 0;
     char *q = p;
     int digits = 0, rx = 0;
@@ -373,9 +380,24 @@ static unsigned long gps_base(void) {
         rx = 1;
         break;
       }
-    if (rx && digits == 8 && e - p >= 8 && !memcmp(e - 8, "/CARPLAY", 8))
-      best = v;
+    if (e - p >= 8 && !memcmp(e - 8, "/CARPLAY", 8)) {
+      if (!named)
+        named = p;
+      if (rx && digits <= 8)
+        best = v;
+    }
     p = e + 1;
+  }
+  if (!best) {
+    char t[256], l[96];
+    unsigned k = 0;
+    if (named) /* the first line that names CARPLAY, without its end */
+      while (k < sizeof l - 1 && named[k] && named[k] != '\n' && k < (unsigned)(end - named))
+        l[k] = named[k], k++;
+    l[k] = 0;
+    snprintf(t, sizeof t, "gps: /proc/self/maps: %u lines, %ld bytes, no r-xp line ending in /CARPLAY; the first line naming it: %s\n",
+             lines, tot, named ? l : "(none)");
+    log_text(t);
   }
   return best;
 }
@@ -393,12 +415,18 @@ static double *gps_record(void) {
                   *w3 = (const volatile u32 *)(b + 0x1c29c8);
   if (!b)
     log_text("gps: CARPLAY's executable mapping not found in /proc/self/maps: nothing is sent\n");
-  else if (*w1 == 0x0a000080 && *w2 == 0xe595112c && *w3 == 0xe2803f4e)
-    rec = (double *)(b + 0x4a74c0), log_text("gps: CARPLAY is the stock build: the fix is read from its compose record\n");
-  else if (*w1 == 0xe1a00000 && *w2 == 0xe3a01007 && *w3 == 0xe2803068)
-    rec = (double *)(b + 0x4a74c0), log_text("gps: CARPLAY carries the compose fix of 2026-11: the fix is read from its compose record\n");
-  else
-    log_text("gps: CARPLAY is not the build the compose record's address is known for: nothing is sent\n");
+  else {
+    char t[200];
+    if (*w1 == 0x0a000080 && *w2 == 0xe595112c && *w3 == 0xe2803f4e) {
+      rec = (double *)(b + 0x4a74c0);
+      snprintf(t, sizeof t, "gps: CARPLAY is the stock build (mapped at 0x%lx): the fix is read from its compose record\n", b);
+    } else if (*w1 == 0xe1a00000 && *w2 == 0xe3a01007 && *w3 == 0xe2803068) {
+      rec = (double *)(b + 0x4a74c0);
+      snprintf(t, sizeof t, "gps: CARPLAY carries the compose fix of 2026-11 (mapped at 0x%lx): the fix is read from its compose record\n", b);
+    } else
+      snprintf(t, sizeof t, "gps: CARPLAY (mapped at 0x%lx) is not the build the compose record's address is known for: nothing is sent\n", b);
+    log_text(t);
+  }
   return rec;
 }
 
@@ -430,9 +458,19 @@ static void *gps_thread(void *a) {
     }
     double *rec = gps_record();
     double lat = rec ? rec[0x68 / 8] : 0, lon = rec ? rec[0x70 / 8] : 0, alt = rec ? rec[0x78 / 8] : 0;
-    if (!rec || lat != lat || lon != lon || gps_abs(lat) > 90 || gps_abs(lon) > 180) {
+    if (!rec) { /* not CARPLAY, or not the build its record is known for: said once by gps_record (the 0, 0 line of the first
+                  version was this case, not a reading: the car of 2026-12-20 logged it while its record was never read) */
+      last = -1;
+      continue;
+    }
+    if (lat != lat || lon != lon || gps_abs(lat) > 90 || gps_abs(lon) > 180 || (lat == 0 && lon == 0)) {
+      /* 0, 0 is what the record holds without a fix: sent, it would put the car off Africa (the tests of the composer are passed) */
       if (last != -1) {
-        snprintf(t, sizeof t, "gps: no usable fix in CARPLAY's compose record (%.4f, %.4f)\n", lat, lon);
+        const volatile u32 *fl0 = (const volatile u32 *)((const char *)rec + 0x164);
+        const volatile float *spd0 = (const volatile float *)((const char *)rec + 0x158),
+                             *crs0 = (const volatile float *)((const char *)rec + 0x160);
+        snprintf(t, sizeof t, "gps: no usable fix in CARPLAY's compose record (%.6f, %.6f, altitude %.1f m; flags 0x%x, speed %.3f m/s, course %.3f)\n",
+                 lat, lon, alt, *fl0, (double)*spd0, (double)*crs0);
         log_text(t);
       }
       last = -1;
