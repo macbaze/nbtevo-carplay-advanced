@@ -1030,9 +1030,11 @@ $(grep -v '^hmi ' "$WORK/build.tab")"
             # 1807 Build 29 (issue #59), 1811, 1911, 2003, 2103, 2111: 006's slot vec3(IsCarPlayFullscreen ? screenW : smallScreenW, defaultD,
             # eParam_WidgetHeight) with the build's own name indices (pbw::hasFullscreenIndexed): exactly one in the file
             if [ "$lf_idx" = none ]; then
-                lf_r='1a0[89a]0a0[234]08([0-9a-f]{2}){1,3}120220'
-                lf_n=$(printf '%s' "$lf_hex" | grep -Eo "08151002100210021a[0-9a-f]{2}12[0-9a-f]{2}2a[0-9a-f]{2}0812100b10021002${lf_r}00${lf_r}04${lf_r}04${lf_r}04${lf_r}01" | wc -l | tr -d ' ')
-                [ "$lf_n" = 1 ] && lf_idx=flagidx
+                # The Windows installer's grep has no -o. Count matches in the single hex record with awk.
+                lf_r='1a0[89a]0a0[234]08[0-9a-f][0-9a-f]([0-9a-f][0-9a-f])?([0-9a-f][0-9a-f])?120220'
+                lf_slot="08151002100210021a..12..2a..0812100b10021002${lf_r}00${lf_r}04${lf_r}04${lf_r}04${lf_r}01"
+                lf_n=$(printf '%s\n' "$lf_hex" | awk -v slot="$lf_slot" '{print gsub(slot, "")}')
+                if [ "$lf_n" = 1 ]; then lf_idx=flagidx; fi
             fi
             lf_hex=
         fi
