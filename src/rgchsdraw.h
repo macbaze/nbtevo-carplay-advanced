@@ -44,6 +44,8 @@ struct rgd_look {
    toWide, any other box linearly), every polygon within ai->poly_points points and the picture within ai->poly_count polygons.
    Returns RGD_* bits. Not re-entrant (static work memory): one thread. */
 unsigned rgd_picture(const struct rgd_pic *p, const struct rgd_look *l, const struct chs_area_info *ai, struct chs_drawing *out);
+/* textfit.h fitRoad for the C side: the street fitted to width (1/1000 em of Helvetica's advances) into out (cap bytes) */
+void rgchs_fit_road(const char *in, char *out, unsigned cap, unsigned width);
 
 #ifdef __cplusplus
 }

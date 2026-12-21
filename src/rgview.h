@@ -52,6 +52,11 @@ int rg_watch_once(void);                                   /* 1 only after succe
 /* rgchs.c (librghook-chs.so): holds mm-ipod's pid while the clusterhud service answers this client; gone when it does not (or the
    session ended). Nothing in this project reads it yet: it is what a plugin that draws itself would check (AGENTS.md, "clusterhud"). */
 #define RG_CHS_MARKER "/dev/shmem/carplaymenu-chs.active"
+#ifdef RGHOOK_CHS
+/* rgaddon.c (librghook-chs.so): the first renderer addon's junction picture (docs/ADDONS.md), looked for once per process; 0 = none */
+struct cpa_junction;
+const struct cpa_junction *rga_junction(void);
+#endif
 
 #ifdef __cplusplus
 }

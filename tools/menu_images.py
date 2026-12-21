@@ -132,7 +132,18 @@ def icon_map(c):
     c.line([(17, 37), (30, 25), (45, 30)], width=3.0)
 
 
-ICONS = {56002: icon_hud, 56008: icon_map, 56003: icon_car, 56004: icon_knob, 56005: icon_restart_carplay, 56006: icon_power, 56007: icon_wrench}
+def icon_cluster(c):
+    """Cluster: the instrument cluster's hood with two dials and the screen between them, an arrow on it."""
+    c.rrect(9, 12, 54, 44, 9, outline=WHITE)                       # the cluster's outline
+    c.circle(20, 29, 7.5, outline=WHITE, width=2.4)                # the two dials
+    c.circle(43, 29, 7.5, outline=WHITE, width=2.4)
+    c.line([(20, 29), (16, 25)], width=2.4)                        # their needles
+    c.line([(43, 29), (47, 25)], width=2.4)
+    c.line([(31.5, 37), (31.5, 28)])                               # the arrow on the middle screen
+    c.poly([(31.5, 22), (36, 28.5), (27, 28.5)])
+
+
+ICONS = {56002: icon_hud, 56009: icon_cluster, 56008: icon_map, 56003: icon_car, 56004: icon_knob, 56005: icon_restart_carplay, 56006: icon_power, 56007: icon_wrench}
 
 
 # ---------------------------------------------------------------------------------------------------------------- pictures

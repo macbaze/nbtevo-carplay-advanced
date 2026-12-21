@@ -91,6 +91,8 @@ def main():
         if a.tag == 'raAction' and aid not in handled and aid not in combined:
             problems.append('raAction %d has no handler in cpm.cpp' % aid)
     for a, m, f in opt:
+        if a == 0 and m == 0:  # no row of its own (2.0: hud_guidance and hud_video, set by the display modes)
+            continue
         if a not in actions or actions[a].tag != 'raAction':
             problems.append('cpm.cpp option %s: action %d is not an raAction in the XML' % (f, a))
         if m not in models or models[m].tag != 'raBoolModel':
@@ -108,6 +110,7 @@ def main():
     def check_extras(sid, c):
         """previewModel (the page drawn on the right while the row has the focus), imageModel (row icon), selectAction."""
         where = 'state %s: %s %s' % (sid, c.tag, c.get('id'))
+        preview = None
         if c.get('previewModel'):
             pm = models.get(int(c.get('previewModel')))
             if pm is None or pm.tag != 'raPreviewModel':
@@ -115,7 +118,7 @@ def main():
             elif int(pm.get('previewState', -1)) not in states:
                 problems.append('%s: raPreviewModel %s shows state %s, which does not exist' % (where, c.get('previewModel'), pm.get('previewState')))
             else:
-                return int(pm.get('previewState'))
+                preview = int(pm.get('previewState'))
         if c.get('imageModel'):
             im = models.get(int(c.get('imageModel')))
             if im is None or im.tag not in ('imageIdModel', 'raImageModel'):
@@ -124,7 +127,7 @@ def main():
                 problems.append('%s: imageId %s is not in IMAGES (texts.py)' % (where, im.get('imageId')))
         if c.get('selectAction') and int(c.get('selectAction')) not in actions:
             problems.append('%s: selectAction %s missing' % (where, c.get('selectAction')))
-        return None
+        return preview
 
     def walk(sid, depth, preview=False):
         if sid in reach:

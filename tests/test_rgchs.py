@@ -109,7 +109,7 @@ E2E_HARNESS = r'''
 #undef read
 #undef write
 extern int open(const char *, int, ...); extern int close(int); extern long write(int, const void *, unsigned long);
-extern long read(int, void *, unsigned long); extern int unlink(const char *);
+extern long read(int, void *, unsigned long); extern int unlink(const char *); extern int rename(const char *, const char *);
 extern long strtol(const char *, char **, int); extern char *fgets(char *, int, void *);
 #ifdef __APPLE__
 extern void *__stdinp, *__stdoutp;
@@ -134,7 +134,8 @@ static long mac_read(int fd, void *b, size_t n) { return read(fd, b, n); }
 static int hexv(char c) { return c >= '0' && c <= '9' ? c - '0' : c - 'a' + 10; }
 int main(void) {
   r_open = mac_open; r_write = (long (*)(int, const void *, size_t))mac_write; r_read = (long (*)(int, void *, size_t))mac_read;
-  r_close = close; r_unlink = unlink; inited = 1;
+  r_close = close; r_unlink = unlink; r_rename = rename; inited = 1;
+  rg_clear();  /* as init() does: the session claims its route-file alias, else nothing is published */
   char line[8192];
   while (fgets(line, sizeof line, H_IN)) {
     if (!strncmp(line, "sleep ", 6)) usleep((unsigned)strtol(line + 6, 0, 10) * 1000);
@@ -666,6 +667,25 @@ class EndToEnd(unittest.TestCase):
         self.assertTrue((self.shm / 'clusterhud-state').exists())
         self.msg(0x5201, update(state=2, idx=1, metres=0, text='0 m'))                      # arrived: the drawing goes at once (hud.h)
         self.wait_log(lambda t: 'clear d=1' in t.split('text0="Ring Road"')[-1])
+
+    def street_drawn(self, family):
+        self.env['CHS_NULL_FAMILY'] = family
+        self.start_service()
+        self.start_client()
+        self.msg(0x5202, maneuver(0, 1, 'Martin Luther King Junior Boulevard', -90, 800))
+        self.msg(0x5201, update(idx=0, metres=450, text='450 m'))
+        text = self.wait_log(lambda t: re.search(r'show_drawing d=1 a=0 .*text1="450"', t))
+        return re.findall(r'show_drawing d=1 a=0 .*?text0="([^"]*)" text1="450"', text)[-1]
+
+    def test_6wb_street_fitted_by_width(self):
+        # 1.5.4 / 1.5.5 through clusterhud: on a 6WB the street is fitted to the full-width field (9800 of Helvetica's advances)
+        street = self.street_drawn('bmw-6wb')
+        self.assertNotEqual(street, 'Martin Luther King Junior Boulevard')
+        self.assertTrue(street.startswith('Martin'), street)
+        self.assertLess(len(street), len('Martin Luther King Junior Boulevard'))
+
+    def test_6wa_street_not_fitted(self):
+        self.assertEqual(self.street_drawn('bmw-6wa'), 'Martin Luther King Junior Boulevard'[:32])   # 1.5.x: 32 characters at most
 
     def test_fill_and_blink_as_further_drawings(self):
         for f, v in (('hud_fill', '300 5\n'), ('hud_blink', '1\n'), ('debug_log', '1\n')):

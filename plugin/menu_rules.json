@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "facts": {
+    "most": "the cluster has a MOST HUDTerminal (MINI F5x, MINI digital, BMW 6WA, BMW 6WB)",
+    "someip": "the cluster is an Ethernet KOMBI with the SOME/IP guidance service 0xB006 (G-series, Supra, Rolls-Royce)",
+    "hud": "a head-up display is fitted",
+    "hud_pictures": "the HUD takes bitmaps or video: a map or turn card can be shown in the HUD",
+    "cluster_pictures": "the cluster takes bitmaps or video: a map or turn card can be shown in the cluster",
+    "pictures": "hud_pictures or cluster_pictures",
+    "polygons": "the turn arrows are drawn by CarPlay Advanced as polygons (MOST families); on SOME/IP the cluster draws its own arrows from guidance data",
+    "cluster_arrows": "the cluster shows turn-by-turn arrows: false only for the plain (analogue) MINI F5x cluster, family mini-f5x-*, with or without a HUD; true for every other cluster (MINI digital, BMW 6WA, 6WB, G-series, Supra, ...). While the app does not write this fact the plugin decides it from car_profile's family= (cpm.cpp dispForCar)",
+    "hud_arrows": "a HUD is fitted and has a guidance area (clusterhud caps: GUIDANCE installed on display 1): turn-by-turn arrows can show there",
+    "bmw_6wb_hud": "the cluster family is bmw-6wb and a HUD is fitted",
+    "full_hud": "the HUD shows the full-HUD test picture whole (the extended box): the user saw it"
+  },
+  "rules": [
+    {"rows": [781], "show_if": {"any": ["cluster_arrows", "cluster_pictures"]}, "why": "Cluster >: the cluster shows neither turn arrows nor pictures"},
+    {"rows": [786], "show_if": {"any": ["hud_arrows", "hud_pictures"]}, "why": "HUD >: no HUD, or one that shows neither turn arrows nor pictures (hud_pictures and hud_arrows are false without a HUD)"},
+    {"rows": [791], "show_if": "cluster_arrows", "why": "Cluster: no turn arrows in this cluster (the plain MINI F5x cluster)"},
+    {"rows": [807], "show_if": "hud_arrows", "why": "HUD: Turn-by-turn arrows needs a guidance area in the HUD"},
+    {"rows": [794, 797, 896, 897, 898, 899, 900, 901, 902, 903, 904], "show_if": "cluster_pictures", "why": "Cluster: Map and Native guidance, and their settings, need a cluster that takes pictures or video"},
+    {"rows": [810, 813, 566, 515, 169, 201, 217, 185, 221, 269, 760], "show_if": "hud_pictures", "why": "HUD: Map and Native guidance, and their settings, need a HUD that takes pictures or video"},
+    {"rows": [649, 643, 735, 658, 768, 678], "show_if": "pictures", "why": "the map player's tester rows need a display that takes pictures or video"},
+    {"rows": [532, 87, 91, 546, 105, 106, 107, 888, 889, 890, 891, 892, 893, 894], "show_if": "polygons", "why": "fill, blink and the effect colour change the arrows CarPlay Advanced draws; a SOME/IP cluster draws its own"},
+    {"rows": [123, 895], "show_if": "most", "why": "Car and HUD type chooses the MOST HUDTerminal's layout (hud_car, read by hud.h only)"},
+    {"rows": [240, 614, 244], "show_if": "most", "why": "MOST type, Wait time and All calls on MOST High are clusterhud's MOST settings"},
+    {"rows": [666, 602], "show_if": {"all": ["most", "pictures"]}, "why": "No clear before picture and Size probe are about MOST pictures (C05)"},
+    {"rows": [776], "show_if": "bmw_6wb_hud", "why": "6WB HUD: base + layer only changes how pictures reach a BMW 6WB HUD"},
+    {"rows": [168], "show_if": "full_hud", "why": "Map size Full HUD: this HUD does not show the full-HUD box whole (the test picture)"}
+  ]
+}

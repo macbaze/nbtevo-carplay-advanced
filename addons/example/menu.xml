@@ -1,0 +1,24 @@
+<!-- The example addon's menu (docs/ADDONS.md "The menu fragment"): its numbers are local (1..999); the installer app adds
+     10000 + 1000 * slot. One page, opened by a row on the main page before "Restart CarPlay". -->
+<addonMenu entryState="20" entryBefore="restart">
+  <actions>
+    <hmiAction id="1" target="2"/>
+    <raAction id="3"/>
+    <raAction id="4"/>
+  </actions>
+  <models>
+    <textIdModel id="5" textId="1"><synonyms/></textIdModel>
+    <textIdModel id="6" textId="2"><synonyms/></textIdModel>
+    <raBoolModel id="7"/>
+    <textIdModel id="8" textId="3"><synonyms/></textIdModel>
+  </models>
+  <hmiStates>
+    <hmiState id="2" text="Example addon" textModel="5">
+      <components>
+        <checkbox action="3" id="10" model="7" text="" textModel="6"/>
+        <button action="4" id="11" model="8" text=""/>
+      </components>
+    </hmiState>
+  </hmiStates>
+  <entry><button action="1" id="12" model="5" text=""/></entry>
+</addonMenu>

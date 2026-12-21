@@ -84,16 +84,20 @@ write `cpm.cpp`: run `check_menu.py` after it for the handlers a new row still n
 | Focus callback | `selectAction="A"` (an raAction) on a button | runs when the row gets the focus: update a label's model there |
 | Also parsed | `list` + `raListModel`, `gauge` + `raGaugeModel`, `input`, `popupHmiState` + `popupEvent`, `toolbarHmiState`, `statusbarEvent`, `notificationEvent` | popups may need a certificate ("RHMI popup not allowed") |
 
-## Layout rules (the 2026-12-10 / 12-11 clean-up)
+## Layout rules (2.0: the display pages)
 
-- Root: the main switch (Full-screen CarPlay), then the directions group (Turn arrows >, HUD and cluster map (beta) >), then the
-  set-up group (Car and HUD type, iDrive controller), then the two restarts; separators between the groups. A feature's own
-  on/off row goes at the top of its page, not on the root; its settings under it, greyed while it is off (`rowsEnable` in
-  cpm.cpp: `arrowGate`, `mapGate`). Icons only on buttons (one drawing style, `tools/menu_images.py`).
-- A feature with several exclusive places is one opt-in checkbox plus radio buttons under a header, not several checkboxes
-  (the map page: "Use map or turn card" + Show: Map in HUD / Map in cluster / Turn card in HUD). While the opt-in is off the
-  rows it governs are greyed: `PluginApp::setProperty(component, 1, Parcel(bool))` (`mapGate` in cpm.cpp; property 1 = ENABLED).
-  Greyed rows still take the focus and show their description, so say in the opt-in's description that they are greyed.
+- Root: the main switch (Full-screen CarPlay), then one page per display (Cluster >, HUD >), then the set-up group (iDrive
+  controller >, Tester options >), then the two restarts; separators between the groups. Icons only on buttons (one drawing
+  style, `tools/menu_images.py`).
+- A display page opens with the header "Show" and one mode as radio buttons (Turn-by-turn arrows / Map / Native guidance / Off);
+  under them only the chosen mode's rows, shown and hidden at run time by `modeTicks` (`rowsShow`, RHMI property 3 VISIBLE: the
+  list closes up and a hidden row takes no focus). A row on both pages is one action and model with a component on each page.
+  The row tables `kRowsArrowsC/H`, `kRowsGuideC/H`, `kRowsMapC/H` list the page's components in page order after the four
+  radios (`tests/test_menu_display_modes.py` checks it). Adding a mode: see the comment above `kModeFile` in cpm.cpp.
+- A row a car cannot use is hidden at install time by `plugin/menu_rules.json` (`menu_hide`, at most 128 ids): give a new
+  display row its rule (`cluster_*` / `hud_*` facts), and leave a row some car needs to switch something off in no rule.
+- Greying instead of hiding (`rowsEnable`, property 1 ENABLED) is for rows that stay meaningful but cannot apply now; greyed
+  rows still take the focus and show their description, so say in the governing row's description that they are greyed.
 - Labels say what the row is, without "CarPlay" (the whole menu is CarPlay) and without "Enable" on checkboxes.
 - Every option has a description: what it does for the driver, then "Applies after a restart." when it does (rows that work in a HUD-only
   install apply there at the next CarPlay connection, so the text does not name "Restart to apply"). Plain ASCII, short: at most about 175 characters,
@@ -128,7 +132,7 @@ write `cpm.cpp`: run `check_menu.py` after it for the handlers a new row still n
   links, `carplay.ini` copies. It is skipped in safe mode.
 - Radio groups: `struct Level { action, model, value, label }` + `const Level kSens[3]`; `setSens(k)` writes the value file
   (`touchpad_mm`) and calls `updateModel` on all of the group's models (the HMI does not untick the others for a plugin).
-  "Turn arrows: Effect colour" (radio buttons on the page since 2026-12-11) is the same with `struct Colour { action, model, index, label, pad }` + `kColours[3]` and
+  "Effect colour" (radio buttons on both display pages, arrows mode) is the same with `struct Colour { action, model, index, label, pad }` + `kColours[3]` and
   `setColour(k)` (`hud_colour`).
 - Options that need something at boot (a path-manager link before the HMI or Connectivity starts) also need `plugin/boot.sh` to
   read their switch file.

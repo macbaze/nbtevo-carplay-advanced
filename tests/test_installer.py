@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parents[1]
 SOURCE = HERE / 'carplay-advanced.sh'
 FILES = ('CarPlayMenu.manifest', 'CarPlayMenu.xml', 'CarPlayMenu_ALL_Texts.zip', 'CarPlayMenu_ALL_Images.zip', 'libCarPlayMenu.so', 'librghook.so',
          'librghook-kombi.so', 'librghook-chs.so', 'libcppinch.so', 'libcppip.so', 'libcpreboot.so', 'libcpprobe.so', 'boot.sh',
-         'restart.sh', 'wifi_ssh.sh', 'libclusterhud-svc.so', 'clusterhud.version')
+         'restart.sh', 'libclusterhud-svc.so', 'clusterhud.version', 'settings.json')
 LIBS = ('libCarPlayMenu.so', 'librghook.so', 'librghook-kombi.so', 'librghook-chs.so', 'libcppinch.so',
         'libcppip.so', 'libcpreboot.so', 'libcpprobe.so', 'libclusterhud-svc.so')
 HMI_VERSION = b'NBTevo_ID5_1803_Release ID5_1803-510-1749MA Build 71'          # no trailing newline, as in the firmware
@@ -126,7 +126,7 @@ class Base(object):
         # ssh: the master connection (-fN) and its exit (-O) only succeed; a command runs locally as on the head unit
         self.stub('ssh', 'cmd=; seen=0\n'
                   'while [ "$#" -gt 0 ]; do case "$1" in\n'
-                  '  -o) shift 2 ;;\n'
+                  '  -o|-p) shift 2 ;;\n'
                   '  -fN) echo ssh-master >> "$TEST_CALLS"\n'
                   '       if [ "$SSH_ASKPASS_REQUIRE" = force ]; then echo "askpass:$("$SSH_ASKPASS" Password:)" >> "$TEST_CALLS"; fi\n'
                   '       exit "${TEST_SSH_RC:-0}" ;;\n'
@@ -162,6 +162,7 @@ class Base(object):
         for lib in LIBS:
             (dest / lib).write_bytes(elf(tag + lib.encode()))
         (dest / 'clusterhud.version').write_text(self.svc_version + '\n')
+        (dest / 'settings.json').write_text('{"format": 1, "pages": []}\n')
         (dest / 'CarPlayMenu.manifest').write_text('<plugin>\n\t<name>CarPlayMenu</name>\n</plugin>\n')
         (dest / 'CarPlayMenu.xml').write_text('<pluginApps><pluginApp applicationType="Radio"/></pluginApps>\n')
         with zipfile.ZipFile(dest / 'CarPlayMenu_ALL_Texts.zip', 'w') as z:
@@ -174,7 +175,6 @@ class Base(object):
                                       'D=%s\n[ -f $D/hud_guidance ] && ln -sf $D/mm-ipod %s\nexit 0\n'
                                       % (tag.decode(), self.p['SETTINGS'], self.p['MMIPOD']))
         (dest / 'restart.sh').write_text('#!/bin/ksh\nexit 0\n')
-        (dest / 'wifi_ssh.sh').write_text('#!/bin/ksh\necho "wifi_ssh $*" >> "$TEST_CALLS"\n[ "$1" = status ] && echo "Wi-Fi SSH: test"\nexit 0\n')
         return dest
 
     def run_script(self, *args, rc=0, **env):
@@ -669,7 +669,7 @@ class InstallTest(Base):
         self.assertNotIn('appreset', ' '.join(self.calls()))
         self.run_script('restart')
         self.assertIn('appreset', ' '.join(self.calls()))
-        self.assertIn('goes with install, uninstall or safe-off', self.run_script('status', '--restart-hmi', rc=1))
+        self.assertIn('goes with install, update, uninstall or safe-off', self.run_script('status', '--restart-hmi', rc=1))
 
     def test_here_documents_without_tmp(self):
         """A unit without /tmp: ksh would fail on the first here-document ("can't create temporary file"), so TMPDIR becomes
@@ -1121,6 +1121,21 @@ class FromComputerTest(Base):
             self.assertIn(want, out)
             self.assertNotIn('no LT_State_CarPlay', out)
 
+    def test_check_layout_by_index_keyed(self):
+        """Recognise a synthetic indexed slot exactly once, rejecting duplicates."""
+        def ref(index, kind):
+            return bytes.fromhex('1a080a0208') + bytes([index, 0x12, 2, 0x20, kind])
+        ops = ref(7, 0) + ref(8, 4) + ref(9, 4)
+        slot = bytes.fromhex('08151002100210021a2a12282a260812100b10021002') + ops + ref(10, 4) + ref(11, 1)
+        self.p['LAYOUT_COMMON_ID5'].write_bytes(b'\x0a\x10head..' + slot + b'tail')
+        out = self.computer('check')
+        self.assertIn('CarPlay state by index (006 format) keyed on IsCarPlayFullscreen', out)
+        self.assertNotIn('no LT_State_CarPlay', out)
+        self.p['LAYOUT_COMMON_ID5'].write_bytes(b'\x0a\x10head..' + slot + b'..' + slot + b'tail')
+        out = self.computer('check')
+        self.assertNotIn('(006 format)', out)                                     # two such slots: not recognised
+        self.assertIn('no LT_State_CarPlay', out)
+
     def mapped_by_hand(self):
         # a known build the HMI scan's patterns do not cover and without Full-screen CarPlay (as ID5_1607-490-1610T Build 153)
         s = self.script.read_text()
@@ -1409,6 +1424,287 @@ class ClusterTest(Base):
         self.assertIsNone(self.cluster())
         self.assertFalse(self.p['CLUSTERHUD_HOME'].exists())
         self.assertFalse(self.p['PLUGIN'].exists())
+
+
+class UpdateTest(Base):
+    """The install record (carplaymenu/install_record, written after every install's commit) and update, the head unit's own install
+    of a new release with the last install's choices (an app over the unit's Wi-Fi cannot hash or scan the HMI)."""
+    VERSION = re.search(r'^VERSION=(\S+)$', SOURCE.read_text(), re.M).group(1)
+
+    def record(self):
+        f = self.p['SETTINGS'] / 'install_record'
+        return dict(l.split('=', 1) for l in f.read_text().splitlines()) if f.exists() else None
+
+    def update(self, *args, rc=0, **env):
+        return self.run_script('update', '--payload', str(self.pl), *args, rc=rc, **env)
+
+    def snapshot(self):
+        """Everything an update could change: the plugin, the settings, the boot script and the list of backups."""
+        files = {}
+        for d in (self.p['PLUGIN'], self.p['SETTINGS']):
+            for f in sorted(d.rglob('*')) if d.exists() else ():
+                files[str(f)] = f.read_bytes() if f.is_file() and not f.is_symlink() else str(f.is_symlink())
+        return files, self.p['START_SCREEN'].read_bytes(), [b.name for b in self.backups()]
+
+    def test_record_after_install(self):
+        self.run_script('install')
+        self.assertEqual(self.record(), {'version': self.VERSION, 'mode': 'full', 'kind': 'id5', 'hmi': 'TEST_006', 'cluster': '',
+                                         'hmi_line': HMI_VERSION.decode()})
+        self.assertFalse((self.p['SETTINGS'] / 'install_record.tmp').exists())
+        self.run_script('install', '--kind', 'id6', '--mode', 'hud', '--hmi', '', '--cluster', 'kombi')
+        self.assertEqual(self.record(), {'version': self.VERSION, 'mode': 'hud', 'kind': 'id6', 'hmi': '', 'cluster': 'kombi',
+                                         'hmi_line': HMI_VERSION.decode()})
+        self.assertIn('Install record: version %s, mode hud, kind id6, hmi none, cluster kombi' % self.VERSION,
+                      self.run_script('status'))
+
+    def test_dry_run_and_failed_install_write_no_record(self):
+        self.run_script('install', '--dry-run')
+        self.assertIsNone(self.record())
+        self.run_script('install', '--hmi', 'scanned', rc=1)                             # refused: no build.tab
+        self.assertIsNone(self.record())
+
+    def test_record_and_app_files_kept_across_a_turn_by_turn_install(self):
+        self.run_script('install', '--kind', 'id5', '--mode', 'hud', '--hmi', '')
+        s = self.p['SETTINGS']
+        (s / 'menu_hide').write_text('8195\n12\n')
+        (s / 'car_profile').write_text('cluster=6wb\nhud=1\n')
+        out = self.run_script('install', '--kind', 'id5', '--mode', 'hud', '--hmi', '')   # restages the settings folder
+        kept = [l for l in out.splitlines() if 'HUD settings kept' in l]
+        self.assertEqual(len(kept), 1, out)
+        for n in ('install_record', 'menu_hide', 'car_profile'):
+            self.assertIn(n, kept[0])
+        self.assertEqual((s / 'menu_hide').read_text(), '8195\n12\n')
+        self.assertEqual((s / 'car_profile').read_text(), 'cluster=6wb\nhud=1\n')
+        self.assertEqual(self.record()['mode'], 'hud')
+        # a full install leaves the folder in place; uninstall --keep-config too; a plain uninstall moves it into the backup
+        self.run_script('install')
+        self.assertEqual(self.record()['mode'], 'full')
+        self.assertEqual((s / 'menu_hide').read_text(), '8195\n12\n')
+        self.run_script('uninstall', '--keep-config')
+        self.assertEqual(self.record()['mode'], 'full')
+        self.assertTrue((s / 'car_profile').exists())
+
+    def test_update_reuses_the_record(self):
+        self.run_script('install', '--cluster', 'kombi')
+        rec = self.p['SETTINGS'] / 'install_record'
+        rec.write_text(rec.read_text().replace('version=%s' % self.VERSION, 'version=1.9.0'))
+        (self.p['SETTINGS'] / 'menu_hide').write_text('8195\n')
+        self.pl = self.payload(b'newer')
+        out = self.update()
+        lines = out.splitlines()
+        self.assertEqual(lines[0], 'UPDATE: 1.9.0 -> %s (mode full, kind id5, hmi TEST_006, cluster kombi)' % self.VERSION)
+        self.assertIn('supported software TEST_006', out)
+        self.assertIn('Cluster: kombi (--cluster)', out)
+        (done,) = [l for l in lines if l.startswith('SUCCESS: ')]
+        self.assertTrue(done.startswith('SUCCESS: update completed. Previous files: '), done)
+        self.assertNotIn('ERROR', out)
+        for f in FILES:
+            want = 'librghook-kombi.so' if f == 'librghook.so' else f
+            self.assertEqual((self.p['PLUGIN'] / f).read_bytes(), (self.pl / want).read_bytes(), f)
+        self.assertEqual((self.p['SETTINGS'] / 'cluster').read_text(), 'kombi\n')
+        self.assertEqual((self.p['SETTINGS'] / 'menu_hide').read_text(), '8195\n')
+        self.assertEqual(self.record(), {'version': self.VERSION, 'mode': 'full', 'kind': 'id5', 'hmi': 'TEST_006',
+                                         'cluster': 'kombi', 'hmi_line': HMI_VERSION.decode()})
+        (b,) = self.backups('update')
+        self.assertTrue((b / 'COMMITTED').exists())
+        self.assertEqual((b / 'action').read_text(), 'update\n')
+        self.assertEqual((b / 'plugin' / 'libCarPlayMenu.so').read_bytes(), elf(b'newlibCarPlayMenu.so'))   # the old plugin
+        self.assertEqual(self.hooked(), 1)
+
+    def test_update_of_a_turn_by_turn_install(self):
+        self.run_script('install', '--kind', 'id6', '--mode', 'hud', '--hmi', '')
+        (self.p['SETTINGS'] / 'hud_fill').write_text('1')
+        self.pl = self.payload(b'newer')
+        out = self.update()
+        self.assertTrue(out.startswith('UPDATE: %s -> %s (mode hud, kind id6, hmi none, cluster automatic)\n'
+                                       % (self.VERSION, self.VERSION)), out)
+        self.assertIn('SUCCESS: update completed', out)
+        self.assertEqual((self.p['PLUGIN'] / 'libCarPlayMenu.so').read_bytes(), elf(b'newerlibCarPlayMenu.so'))
+        self.assertEqual((self.p['PLUGIN'] / 'librghook.so').read_bytes(), (self.pl / 'librghook-chs.so').read_bytes())
+        self.assertTrue((self.p['PLUGIN'] / 'hud_only').exists())
+        self.assertTrue((self.p['SETTINGS'] / 'idrive6').exists())
+        self.assertEqual((self.p['SETTINGS'] / 'hud_fill').read_text(), '1')
+        self.assertTrue(self.p['MMIPOD'].is_symlink())
+        self.assertEqual(self.record()['mode'], 'hud')
+
+    def test_update_of_a_scanned_build_takes_the_installed_build_tab(self):
+        tab = 'hmi %s\ntouchFn 43c02c\n' % HMI_VERSION.decode()
+        (self.pl / 'build.tab').write_text(tab)
+        self.run_script('install', '--hmi', 'scanned')
+        self.assertEqual(self.record()['hmi'], 'scanned')
+        self.pl = self.payload(b'newer')                                             # a release has no build.tab
+        out = self.update()
+        self.assertIn('hmi scanned', out.splitlines()[0])
+        self.assertIn('SUCCESS: update completed', out)
+        self.assertEqual((self.p['PLUGIN'] / 'build.tab').read_text(), tab)
+        self.assertEqual((self.p['PLUGIN'] / 'libCarPlayMenu.so').read_bytes(), elf(b'newerlibCarPlayMenu.so'))
+        # the installed plugin without its build.tab: refused, nothing changed
+        (self.p['PLUGIN'] / 'build.tab').unlink()
+        before = self.snapshot()
+        out = self.update(rc=4)
+        self.assertIn('ERROR: The installed plugin has no build.tab', out)
+        self.assertIn('ENET cable', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_update_refused_without_a_record(self):
+        out = self.update(rc=4)
+        self.assertIn('ERROR: No install record', out)
+        self.assertIn('ENET cable once and run install', out)
+        self.assertFalse(self.p['PLUGIN'].exists())
+        self.assertFalse(self.p['BACKUPS'].exists())
+        # an installation by an older installer: plugin there, no record
+        self.run_script('install')
+        (self.p['SETTINGS'] / 'install_record').unlink()
+        before = self.snapshot()
+        self.assertIn('ERROR: No install record', self.update(rc=4))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_update_refused_when_the_hmi_changed(self):
+        self.run_script('install')
+        self.p['HMI_VERSION_FILE'].write_bytes(b'NBTevo_ID5_1703_Release ID5_1703-490-1650ZD Build 139')
+        before = self.snapshot()
+        out = self.update(rc=4)
+        self.assertIn("ERROR: The head unit's software changed since the last install", out)
+        self.assertIn('ID5_1703-490-1650ZD Build 139', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_update_refused_without_the_plugin(self):
+        self.run_script('install')
+        self.run_script('uninstall', '--keep-config')
+        self.assertIn('ERROR: The plugin is not installed', self.update(rc=4))
+        self.assertFalse(self.p['PLUGIN'].exists())
+
+    def test_update_takes_no_choices(self):
+        self.run_script('install')
+        for extra in (('--mode', 'hud'), ('--kind', 'id6'), ('--hmi', 'TEST_006'), ('--cluster', 'chs'), ('--hud',), ('--full',)):
+            self.assertIn("update takes the mode, kind, software and cluster from the last install's record", self.update(*extra, rc=1))
+        self.assertIn('--keep-config requires uninstall', self.update('--keep-config', rc=1))
+
+    def test_update_from_a_computer_is_refused(self):
+        out = self.run_script('update', rc=1, TEST_SYSNAME='Linux')
+        self.assertIn('update runs on the head unit only', out)
+        self.assertIn('run install', out)
+        self.assertEqual(self.calls(), [])                                          # nothing connected
+
+    def test_update_dry_run_changes_nothing(self):
+        self.run_script('install')
+        self.pl = self.payload(b'newer')
+        before = self.snapshot()
+        out = self.update('--dry-run')
+        self.assertTrue(out.startswith('UPDATE: '), out)
+        self.assertIn('DRY RUN: all checks passed', out)
+        self.assertNotIn('SUCCESS', out)
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse(self.p['LOCK'].exists())
+
+    def test_update_restarts_with_restart_hmi(self):
+        self.run_script('install')
+        self.pl = self.payload(b'newer')
+        out = self.update('--restart-hmi')
+        self.assertIn('SUCCESS: update completed', out)
+        self.assertIn('appreset', ' '.join(self.calls()))
+
+
+class AddonInstallTest(Base):
+    """Addons in the payload (docs/ADDONS.md): addons/<name>/{addon.so,addon.ini} and addons.tab go into the plugin with it."""
+    def add_addons(self, *names, tab='example 10001 1 check 10101\n'):
+        for n in names:
+            d = self.pl / 'addons' / n
+            d.mkdir(parents=True)
+            (d / 'addon.so').write_bytes(elf(b'addon ' + n.encode()))
+            (d / 'addon.ini').write_text('name=%s\nversion=1.0.0\nabi=1\nkind=process\nslot=1\n' % n)
+        if tab is not None:
+            (self.pl / 'addons.tab').write_text(tab)
+
+    def test_install_with_addons(self):
+        self.add_addons('example', 'other')
+        out = self.run_script('install')
+        self.assertIn('addons: example other', out)
+        self.assertIn('Addons staged: example other.', out)
+        for n in ('example', 'other'):
+            for f in ('addon.so', 'addon.ini'):
+                self.assertEqual((self.p['PLUGIN'] / 'addons' / n / f).read_bytes(), (self.pl / 'addons' / n / f).read_bytes())
+        self.assertEqual((self.p['PLUGIN'] / 'addons.tab').read_text(), 'example 10001 1 check 10101\n')
+        self.assert_plugin()
+
+    def test_install_without_addons_removes_them_and_stops_their_runners(self):
+        self.add_addons('example')
+        self.run_script('install')
+        sd = self.p['SETTINGS'] / 'addon' / 'example'
+        sd.mkdir(parents=True)
+        (sd / 'a1').write_text('1\n')
+        shutil.rmtree(self.pl / 'addons')
+        (self.pl / 'addons.tab').unlink()
+        self.p['SHMEM'].mkdir(parents=True, exist_ok=True)
+        out = self.run_script('install')
+        self.assertIn("the installed plugin's addons/ and addons.tab go with it into the backup", out)
+        self.assertIn('/addon (the addons\' settings and data): stays', out)
+        self.assertFalse((self.p['PLUGIN'] / 'addons').exists())
+        self.assertFalse((self.p['PLUGIN'] / 'addons.tab').exists())
+        self.assertTrue((self.p['SHMEM'] / 'cpa-example.stop').exists())
+        self.assertEqual((sd / 'a1').read_text(), '1\n')                                  # the settings stay
+        b = self.backups('install')[-1]
+        self.assertTrue((b / 'plugin/addons/example/addon.so').is_file())               # the old addons in the backup
+        self.assertEqual((b / 'settings-copy/addon/example/a1').read_text(), '1\n')
+
+    def test_refused_contents_install_nothing(self):
+        cases = {
+            'Bad_Name': ('an addon folder is named with a-z 0-9 - only', None),
+            'a' * 25: ('at most 24 characters', None),
+            'extra': ('holds addon.so and addon.ini only', 'run.sh'),
+            'noini': ('it needs addon.so and addon.ini', '-addon.ini'),
+        }
+        for name, (why, extra) in cases.items():
+            with self.subTest(name=name):
+                self.pl = self.payload()
+                self.add_addons(name)
+                if extra and extra.startswith('-'):
+                    (self.pl / 'addons' / name / extra[1:]).unlink()
+                elif extra:
+                    (self.pl / 'addons' / name / extra).write_text('x')
+                out = self.run_script('install', rc=1)
+                self.assertIn(why, out)
+                self.assertFalse(self.p['PLUGIN'].exists())
+        self.pl = self.payload()
+        (self.pl / 'addons.tab').write_text('x 10001 1 check 10101\n')
+        self.assertIn('no addons/ folder next to it', self.run_script('install', rc=1))
+        self.pl = self.payload()
+        self.add_addons('example')
+        (self.pl / 'addons' / 'stray.txt').write_text('x')
+        self.assertIn('an addon folder is named', self.run_script('install', rc=1))
+        self.assertFalse(self.p['PLUGIN'].exists())
+
+    def test_turn_by_turn_install_keeps_the_addon_settings(self):
+        self.run_script('install', '--kind', 'id6', '--mode', 'hud', '--hmi', '')
+        sd = self.p['SETTINGS'] / 'addon' / 'example'
+        sd.mkdir(parents=True)
+        (sd / 'a1').write_text('1\n')
+        (sd / 'state.bin').write_bytes(b'\x00\x01data')
+        self.add_addons('example')
+        out = self.run_script('install', '--kind', 'id6', '--mode', 'hud', '--hmi', '')
+        self.assertIn('copied into the new settings folder', out)
+        self.assertEqual((sd / 'a1').read_text(), '1\n')
+        self.assertEqual((sd / 'state.bin').read_bytes(), b'\x00\x01data')
+        self.assertTrue((self.p['PLUGIN'] / 'addons/example/addon.so').is_file())
+
+    def test_update_with_addons(self):
+        self.run_script('install')
+        self.add_addons('example')
+        out = self.run_script('update', '--payload', str(self.pl))
+        self.assertIn('SUCCESS: update completed', out)
+        self.assertTrue((self.p['PLUGIN'] / 'addons/example/addon.ini').is_file())
+        self.assertTrue((self.p['PLUGIN'] / 'addons.tab').is_file())
+
+    def test_from_computer_uploads_the_addons(self):
+        self.add_addons('example')
+        out = self.run_script('install', TEST_SYSNAME='Linux')
+        self.assertIn('Addons in plugin/addons checked: example.', out)
+        self.assertIn('Done: CarPlay Advanced Settings is installed', out)
+        self.assertEqual((self.p['PLUGIN'] / 'addons/example/addon.so').read_bytes(), (self.pl / 'addons/example/addon.so').read_bytes())
+        self.assertTrue((self.p['PLUGIN'] / 'addons.tab').is_file())
+        (self.pl / 'addons/example/notes.txt').write_text('x')
+        out = self.run_script('install', rc=1, TEST_SYSNAME='Linux')
+        self.assertIn('holds addon.so and addon.ini only', out)
 
 
 class Detached:
@@ -2178,7 +2474,9 @@ FromComputerExeTest = type('FromComputerExeTest', (FromComputerTest, unittest.Te
 HmiScanExeTest = type('HmiScanExeTest', (HmiScanTest,), {'EXE': True})
 globals().update(per_shell(ClusterTest))
 globals().update(per_shell(ServiceTest))
-del InstallTest, UninstallStatusTest, FromComputerTest, ClusterTest, ServiceTest
+globals().update(per_shell(UpdateTest))
+globals().update(per_shell(AddonInstallTest))
+del AddonInstallTest, InstallTest, UninstallStatusTest, FromComputerTest, ClusterTest, ServiceTest, UpdateTest
 
 if __name__ == '__main__':
     unittest.main()

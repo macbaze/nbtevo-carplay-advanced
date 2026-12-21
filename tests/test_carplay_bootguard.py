@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -175,6 +176,99 @@ class BootGuard(unittest.TestCase):
         self.pps.write_text('@routeguidance\nroute_state:n:1\n')
         self.boot(pidin_fails=True)
         self.assertIn('route_state:n:1', self.pps.read_text())
+
+@unittest.skipUnless(KSH, 'no ksh')
+class ProducerAlias(unittest.TestCase):
+    """boot.sh puts clusterhud's producer address on vlan73 for the Ethernet cluster's picture-in-picture (cluster kombi / both), once
+    vlan73 has the unit's own address: 160.48.199.120, or .121 when NBT-AAD is installed (it adds .120 itself while it plays), and
+    writes it to clusterhud's pref source_addr; not for a MOST cluster, not when another station answers ARP for it. A fake ifconfig
+    records its calls."""
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.d = self.tmp / 'carplaymenu'
+        self.pl = self.tmp / 'Plugins/CarPlayMenu'
+        self.prefs = self.tmp / 'clusterhud/prefs'
+        self.aad = self.tmp / 'opt/aa/nbt-aad'
+        self.d.mkdir()
+        self.pl.mkdir(parents=True)
+        self.log = self.tmp / 'log'
+        self.calls = self.tmp / 'calls'
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp)
+
+    def boot(self, cluster, has=('160.48.199.119',), neighbour=False):
+        if cluster:
+            (self.d / 'cluster').write_text(cluster + '\n')
+        bin_ = self.tmp / 'bin'
+        bin_.mkdir(exist_ok=True)
+        (bin_ / 'pidin').write_text('#!/bin/sh\nexit 0\n')
+        addrs = ''.join('echo "\tinet %s netmask 0xffffff80"\n' % a for a in has)
+        (bin_ / 'ifconfig').write_text('#!/bin/sh\necho "$*" >> %s\n[ "$#" = 1 ] && { echo "vlan73: flags=8843<UP>"; %s}\nexit 0\n'
+                                       % (self.calls, addrs))
+        (bin_ / 'arp').write_text('#!/bin/sh\n' + ('echo "? ($2) at 00:11:22:33:44:55 on vlan73"\nexit 0\n' if neighbour
+                                                  else 'echo "$2 ($2) -- no entry"\nexit 1\n'))
+        (bin_ / 'sleep').write_text('#!/bin/sh\nexit 0\n')
+        for f in ('pidin', 'ifconfig', 'arp', 'sleep'):
+            (bin_ / f).chmod(0o755)
+        env = dict(os.environ, CPM_DIR=str(self.d), CPM_PLUGIN_DIR=str(self.pl), CPM_LOG=str(self.log),
+                   CPM_ROUTE_PPS=str(self.tmp / 'rg'), CPM_CHS_PREFS=str(self.prefs), CPM_NBTAAD=str(self.aad),
+                   PATH=f'{bin_}:{os.environ["PATH"]}')
+        subprocess.run([KSH, str(BOOT)], env=env, check=True)
+        for _ in range(50):          # the alias is made in the background
+            if self.log.exists() and 'vlan73' in self.log.read_text():
+                break
+            time.sleep(0.1)
+        return self.calls.read_text() if self.calls.exists() else ''
+
+    def pref(self):
+        p = self.prefs / 'source_addr'
+        return p.read_text().strip() if p.exists() else None
+
+    def test_kombi_adds_120(self):
+        calls = self.boot('kombi')
+        self.assertIn('vlan73 inet 160.48.199.120 netmask 255.255.255.255 alias', calls)
+        self.assertIn('160.48.199.120 added to vlan73', self.log.read_text())
+        self.assertEqual(self.pref(), '160.48.199.120')
+
+    def test_both_adds_alias(self):
+        self.assertIn('inet 160.48.199.120', self.boot('both'))
+
+    def test_nbt_aad_installed_takes_121(self):
+        self.aad.parent.mkdir(parents=True)
+        self.aad.write_text('')
+        calls = self.boot('kombi')
+        self.assertNotIn('199.120', calls)
+        self.assertIn('vlan73 inet 160.48.199.121 netmask 255.255.255.255 alias', calls)
+        self.assertEqual(self.pref(), '160.48.199.121')
+        self.assertIn('NBT-AAD installed', self.log.read_text())
+
+    def test_nbt_aad_gone_back_to_120(self):
+        self.prefs.mkdir(parents=True)
+        (self.prefs / 'source_addr').write_text('160.48.199.121\n')
+        self.assertIn('inet 160.48.199.120', self.boot('kombi'))
+        self.assertEqual(self.pref(), '160.48.199.120')
+
+    def test_someone_elses_pref_is_kept(self):
+        self.prefs.mkdir(parents=True)
+        (self.prefs / 'source_addr').write_text('160.48.199.125\n')
+        self.assertIn('inet 160.48.199.125', self.boot('kombi'))
+        self.assertEqual(self.pref(), '160.48.199.125')
+
+    def test_already_there(self):
+        calls = self.boot('kombi', has=('160.48.199.119', '160.48.199.120'))
+        self.assertNotIn('alias', calls)
+        self.assertIn('already on vlan73', self.log.read_text())
+
+    def test_neighbour_answers(self):
+        calls = self.boot('kombi', neighbour=True)
+        self.assertNotIn('alias', calls)
+        self.assertIn('another station answers', self.log.read_text())
+
+    def test_most_and_no_choice_leave_it(self):
+        self.assertEqual(self.boot('most'), '')
+        self.assertEqual(self.boot(None), '')
+        self.assertIsNone(self.pref())
 
 
 if __name__ == '__main__':

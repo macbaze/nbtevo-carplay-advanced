@@ -79,10 +79,45 @@ else
   guard
 fi
 rm -f ${LOG%/*}/carplaymenu-pidin
-# SSH over the head unit's Wi-Fi for the iPhone installer (wifi_ssh.sh: key login only, port 61022), when carplay-advanced.sh wifi-key
-# put a key there; also in safe mode, as a way back in without the cable. In the background: it waits for the network itself.
-[ -s $D/wifi_ssh/authorized_keys ] && [ -f $PL/wifi_ssh.sh ] && { /bin/ksh $PL/wifi_ssh.sh watch < /dev/null > /dev/null 2>&1 & log "Wi-Fi SSH watcher started"; }
 if [ -f $D/safe_mode ]; then log "safe mode: no links"; exit 0; fi
+
+# The cluster's picture-in-picture on an Ethernet cluster (the installer's choice kombi or both, G-series): the clusterhud service talks
+# to the cluster from an address of its own next to the unit's 160.48.199.119, which BMW's navigation holds (clusterhud 0.5.20,
+# docs/PIP_MODELS.md section 5): 160.48.199.120, NBT-AAD's producer address, as Klepic95's G-series build keeps it. With NBT-AAD
+# installed 160.48.199.121 instead: NBT-AAD adds .120 while it plays and refuses to start when .120 is already there. The choice goes
+# to clusterhud's pref source_addr (read when the service starts; a value of someone else's is left alone), the alias onto vlan73
+# once vlan73 has the unit's own address (it may come up after this script, and /opt, /var with it), in the background, so nothing
+# here waits; not when another station answers ARP for it. Without it clusterhud keeps the unit's own address and says so in its log.
+# No pipes (see above): the tools' answers go through a file.
+CL=; [ -f $D/cluster ] && read CL < $D/cluster
+case "$CL" in
+  kombi*|both*)
+    CHSP=${CPM_CHS_PREFS:-${D%/carplaymenu}/clusterhud/prefs}
+    AADS=${CPM_NBTAAD:-"/opt/aa/nbt-aad /opt/aa/kombi-player /opt/hmi/ID5/data/ro/Plugins/NbtAad /var/opt/nbtapp/apps/com.github.sq00ky.android-auto"}
+    ( F=${LOG%/*}/carplaymenu-vlan73; A=160.48.199.120; W=; i=0
+      while [ $i -lt 120 ]; do
+        ifconfig vlan73 > $F 2>/dev/null
+        grep -q '160.48.199.119 ' $F && break
+        sleep 1; i=$((i+1))
+      done
+      for X in $AADS; do
+        V=${X#/var}
+        if [ -e $X ] || [ -e /fs/sda0$X ] || { [ "$V" != "$X" ] && [ -e /fs/sda1$V ]; }; then W=$X; A=160.48.199.121; break; fi
+      done
+      [ -n "$W" ] && log "NBT-AAD installed ($W): clusterhud talks from $A, NBT-AAD keeps 160.48.199.120"
+      P=; [ -f $CHSP/source_addr ] && read P < $CHSP/source_addr
+      case "$P" in
+        ''|160.48.199.120|160.48.199.121) [ "$P" = $A ] || { mkdir -p $CHSP 2>/dev/null; echo $A > $CHSP/source_addr; } ;;
+        *) A=$P; log "clusterhud's address $A (its pref source_addr, not ours)" ;;
+      esac
+      if [ "${A%.*.*.*}" = "$A" ]; then :
+      elif grep -q "$A " $F; then log "$A already on vlan73"
+      elif arp -n $A > $F 2>&1; grep -q ':..:..:' $F; then log "$A not added: another station answers for it"
+      elif ifconfig vlan73 inet $A netmask 255.255.255.255 alias > $F 2>&1; then log "$A added to vlan73 (clusterhud's address)"
+      else E=; read E < $F; log "could not add $A to vlan73: $E"; fi
+      rm -f $F ) &
+    ;;
+esac
 
 # relink <file in $D> <system path> <switch>: the system path resolves to our file while the switch is on, to the original otherwise
 relink() {

@@ -88,7 +88,7 @@ class ChaChaPoly(unittest.TestCase):
         sealed = ChaCha20Poly1305(key).encrypt(nonce, os.urandom(200), aad)
         bad = sealed[:-1] + bytes([sealed[-1] ^ 1])
         self.assertEqual(self.open(key, nonce, aad, bad), ('bad', bad))
-        self.assertEqual(self.open(key, nonce, aad[:-1] + b'x', sealed), ('bad', sealed))
+        self.assertEqual(self.open(key, nonce, aad[:-1] + bytes([aad[-1] ^ 1]), sealed), ('bad', sealed))  # always another aad
 
 
 if __name__ == '__main__':

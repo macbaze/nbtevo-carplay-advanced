@@ -4,59 +4,90 @@
     insertAfterFocusID. Options are checkboxes (raAction + raBoolModel), submenus are buttons with an hmiAction, the sensitivity
     levels radio buttons (raBoolModel, set by the plugin). Texts in CarPlayMenu_ALL_Texts.zip (src/texts.py), the entry row's icon
     (image 56001) in CarPlayMenu_ALL_Images.zip (src/menu_icon.png).
-   20 CarPlay Advanced Settings: Full-screen CarPlay, (separator), Turn arrows >, HUD and cluster map (beta) >, (separator), Car and
-         HUD type >, iDrive controller >, (separator), Restart CarPlay, Restart to apply
-  507   Turn arrows: Turn arrows in cluster and HUD, Arrow style, Fill toward the turn, Blink near the turn, Effect colour,
-           Automatic, Grey, Black
-   81   HUD and cluster map (beta): Use map or turn card, Show, Map in HUD, Map in cluster, Guidance in HUD, Guidance in cluster,
-           Guidance settings >, Map settings, Map size >, Map scale >, Map detail >, Map colours >, Keep map near turns, Black map
-           background, (separator), Tester options >
+   20 CarPlay Advanced Settings: Full-screen CarPlay, (separator), Cluster >, HUD >, (separator), iDrive controller >, Tester options
+         >, (separator), Restart CarPlay, Restart to apply
+  783   Cluster: Show, Turn-by-turn arrows, Map, Native guidance, Off, Arrow style, Fill toward the turn, Blink near the turn, Effect
+           colour, Automatic, Grey, Black, Car and HUD type >, Guidance settings >, Map settings, Map size >, Map scale >, Map
+           detail >, Map colours >, Keep map near turns, Black map background, Round map corners
+  121     Car and HUD type: Automatic, BMW 6WA cluster, BMW 6WB cluster, BMW 6WB cluster + HUD, BMW 6WB, HUD only, MINI
   567     Guidance settings: With map, Apple Maps mode, Waze mode
   159     Map size: Normal, Full HUD
   187     Map scale: Small: more map, Medium, Large: easier to read
   203     Map detail: Normal (1x), 1.25x, Sharper (1.5x), 1.75x, Sharpest (2x)
-  171     Map colours: 64 colours, 128 colours, All colours
-  223     Tester options: MOST type >, Wait time >, All calls on MOST High, HUD debug log, Detailed clusterhud log, Old pinch zoom
-             for the knob, Size probe, Sample video, FPS counter, Map only while guiding, Picture when free, No clear before
-             picture, 6WB HUD: base + layer, Hardware video decoding, Frame rate >, Check Control filter
-  226       MOST type: Automatic, Type 0 (small calls only), Type 2 (MOST High), Type 4 (batch)
-  612       Wait time: Wait for answer, 10 ms, 20 ms, 50 ms, 75 ms
-  672       Frame rate: 10 fps, 15 fps, 20 fps, 25 fps, 30 fps, 40 fps
-  121   Car and HUD type: Automatic, BMW 6WA cluster, BMW 6WB cluster, BMW 6WB cluster + HUD, BMW 6WB, HUD only, MINI
+  171     Map colours: 64 colours, 128 colours, 1024 colours, 2048 colours, All colours
+  788   HUD: Show, Turn-by-turn arrows, Map, Native guidance, Off, Arrow style, Fill toward the turn, Blink near the turn, Effect
+           colour, Automatic, Grey, Black, Car and HUD type >, Guidance settings >, Map settings, Map size >, Map scale >, Map
+           detail >, Map colours >, Keep map near turns, Black map background, Round map corners
    41   iDrive controller: Knob tilts in CarPlay, Touchpad >
    44     Touchpad: Use touchpad, Tap to click, Two-finger tap goes back, Touchpad sensitivity >
    50       Touchpad sensitivity: Low, Medium, High
+  223   Tester options: MOST type >, Wait time >, All calls on MOST High, HUD debug log, Detailed clusterhud log, Old pinch zoom for
+           the knob, Size probe, Sample video, FPS counter, Map only while guiding, Picture when free, No clear before picture, 6WB
+           HUD: base + layer, Hardware video decoding, Frame rate >, Check Control filter
+  226     MOST type: Automatic, Type 0 (small calls only), Type 2 (MOST High), Type 4 (batch)
+  612     Wait time: Wait for answer, 10 ms, 20 ms, 50 ms, 75 ms
+  672     Frame rate: 10 fps, 15 fps, 20 fps, 25 fps, 30 fps, 40 fps
   270 Full-screen CarPlay: CarPlay fills the whole screen instead of a window. Applies after a restart.
-  505 Turn arrows: Shows the iPhone's next turn as an arrow in the cluster and HUD, and sets how the arrow looks.
-  288 HUD and cluster map (beta): Shows a live CarPlay map, or the iPhone's turn card, in the HUD or the cluster.
-  290 Car and HUD type: Which cluster and HUD your car has. Leave it on Automatic unless the arrows are missing or in the wrong
-         place.
+  820 Cluster: What CarPlay shows in the instrument cluster: turn arrows, a map or the iPhone's own guidance. A map or guidance shows
+         on one display at a time.
+  822 HUD: What CarPlay shows in the head-up display: turn arrows, a map or the iPhone's own guidance. A map or guidance shows on one
+         display at a time.
   292 iDrive controller: Knob tilts, knob zoom and the touchpad in CarPlay.
+  336 Tester options: For testing and bug reports. Leave these alone unless someone asks you to change them.
   294 Restart CarPlay: Ends the CarPlay session and connects again. Takes a few seconds; the head unit keeps running.
   296 Restart to apply: Restarts the head unit so every changed setting takes effect. Takes about a minute, so do it while parked.
+  824 Turn-by-turn arrows: The iPhone's next turn as an arrow, as BMW navigation shows it., (image)
+  828 Map: The CarPlay map in the cluster (G30 and Supra)., (image)
+  832 Native guidance: Route guidance in the cluster. Only Apple Maps and Waze., (image)
+  836 Off: Nothing from CarPlay on this display. Applies after a restart.
+  838 Fill toward the turn: Fills up as the turn gets closer. Applies after a restart., (image)
+  842 Blink near the turn: Blinks in the effect colour near the turn. Applies after a restart., (image)
+  846 Automatic: The colour that stands out best on this cluster, day and night., (image)
+  850 Grey: The cluster's own dim tone; it can look like roads not taken., (image)
+  854 Black: The filled part goes dark: the arrow seems to shrink., (image)
+  858 Car and HUD type: Which cluster and HUD your car has. Leave it on Automatic unless the arrows are missing or in the wrong
+         place.
+  860 Map size: How much of the HUD, or of the MINI cluster's map box, the map covers. Applies after a restart.
+  862 Map scale: How big the iPhone draws roads and names. Larger is easier to read but shows less area. Applies after a restart.
+  864 Map detail: The iPhone draws a larger map and the head unit shrinks it: finer lines, but more work for the head unit. Applies
+         after a restart.
+  866 Map colours: All colours by default (4096 on the BMW 6WB). Fewer colours make each picture smaller to send. Applies after a
+         restart.
+  868 Keep map near turns: On: the map stays up as a turn gets close. Off: the turn arrow covers the map near a turn. Applies after a
+         restart.
+  870 Black map background: The HUD map and turn card always use night colours. Black gives off no light in a HUD, so only roads and
+         arrows glow. Applies after a restart.
+  872 Round map corners: The four corners of the HUD or cluster map go black (no light), so the map has rounded edges. Applies at
+         once.
+  874 Turn-by-turn arrows: The iPhone's next turn as an arrow, as BMW navigation shows it., (image)
+  878 Map: A live CarPlay map in the HUD., (image)
+  882 Native guidance: Route guidance in the HUD. Works only with Apple Maps and Waze., (image)
+  886 Off: Nothing from CarPlay on this display. Applies after a restart.
+  328 Fill toward the turn: Fills up as the turn gets closer. Applies after a restart., (image)
+  332 Blink near the turn: Blinks in the effect colour near the turn. Applies after a restart., (image)
+  534 Automatic: The colour that stands out best on this cluster, day and night., (image)
+  538 Grey: The cluster's own dim tone; it can look like roads not taken., (image)
+  542 Black: The filled part goes dark: the arrow seems to shrink., (image)
+  290 Car and HUD type: Which cluster and HUD your car has. Leave it on Automatic unless the arrows are missing or in the wrong
+         place.
+  314 Map size: How much of the HUD, or of the MINI cluster's map box, the map covers. Applies after a restart.
+  316 Map scale: How big the iPhone draws roads and names. Larger is easier to read but shows less area. Applies after a restart.
+  318 Map detail: The iPhone draws a larger map and the head unit shrinks it: finer lines, but more work for the head unit. Applies
+         after a restart.
+  320 Map colours: All colours by default (4096 on the BMW 6WB). Fewer colours make each picture smaller to send. Applies after a
+         restart.
+  322 Keep map near turns: On: the map stays up as a turn gets close. Off: the turn arrow covers the map near a turn. Applies after a
+         restart.
+  324 Black map background: The HUD map and turn card always use night colours. Black gives off no light in a HUD, so only roads and
+         arrows glow. Applies after a restart.
+  761 Round map corners: The four corners of the HUD or cluster map go black (no light), so the map has rounded edges. Applies at
+         once.
   298 Knob tilts in CarPlay: Tilt the knob to move around in CarPlay. Applies after a restart.
   304 Touchpad: Use the controller's touchpad in CarPlay, and set how it reacts.
   306 Use touchpad: Swipe on the touchpad to move around in CarPlay. Applies after a restart.
   308 Tap to click: Tap the touchpad to select, like pressing the knob.
   310 Two-finger tap goes back: Tap with two fingers to go back.
   312 Touchpad sensitivity: How far one swipe moves the selection.
-  521 Use map or turn card: Lets CarPlay draw a map or turn card for the HUD or the cluster. While it is off, the rows below are
-         greyed out. Applies after a restart.
-  276 Map in HUD: A live CarPlay map in the HUD., (image)
-  280 Map in cluster: The CarPlay map in the cluster (G30 and Supra)., (image)
-  284 Guidance in HUD: Route guidance in the HUD. Works only with Apple Maps and Waze., (image)
-  745 Guidance in cluster: Route guidance in the cluster. Only Apple Maps and Waze.,
-         (image)
-  314 Map size: How much of the HUD, or of the MINI cluster's map box, the map covers. Applies after a restart.
-  316 Map scale: How big the iPhone draws roads and names. Larger is easier to read but shows less area. Applies after a restart.
-  318 Map detail: The iPhone draws a larger map and the head unit shrinks it: finer lines, but more work for the head unit. Applies
-         after a restart.
-  320 Map colours: All colours by default. Fewer colours make each picture smaller to send. Applies after a restart.
-  322 Keep map near turns: On: the map stays up as a turn gets close. Off: the turn arrow covers the map near a turn. Applies after a
-         restart.
-  324 Black map background: The HUD map and turn card always use night colours. Black gives off no light in a HUD, so only roads and
-         arrows glow. Applies after a restart.
-  336 Tester options: For testing and bug reports. Leave these alone unless someone asks you to change them.
   338 Automatic: Detects the cluster and HUD by itself. Right for most cars.
   340 BMW 6WA cluster: Analogue dials with a colour screen between them (option 6WA).
   342 BMW 6WB cluster: Fully digital cluster (option 6WB), no HUD.
@@ -70,7 +101,8 @@
          a route. Applies after a restart.
   589 Waze mode: Only the black Waze turn bar: arrow and distance. The map under it is left out; nothing shows until a turn is near.
          Applies after a restart.
-  358 MOST type: How calls reach the cluster over the MOST bus. Pictures never go as type 0: Type 0 puts only the small calls there. Leave on Automatic unless asked.
+  358 MOST type: How calls reach the cluster over the MOST bus. Pictures never go as type 0: Type 0 puts only the small calls there.
+         Leave on Automatic unless asked.
   617 Wait time: Time between calls to the cluster. Wait for answer: the next call goes when the cluster answers. A time: it goes
          then, answered or not. Applies after a restart.
   360 All calls on MOST High: Sends the small calls on MOST High too (normally they go as type 0).
@@ -88,20 +120,14 @@
          Applies after a restart.
   668 No clear before picture: Leaves out the clear before each map picture after the first: one call per picture instead of two.
          Applies after a restart.
-  778 6WB HUD: base + layer: 6WB HUD: the map goes whole once, then only what changed, as a layer over it: less data, a faster
-      map. Off: every picture whole, two areas in turn. After a restart.
+  778 6WB HUD: base + layer: 6WB HUD: the map goes whole once, then only what changed, as a layer over it: less data, a faster map.
+         Off: every picture whole, two areas in turn. After a restart.
   769 Hardware video decoding: Decodes the iPhone's map video in the head unit's video hardware (as NBT-AAD does), not in software:
          less load. Software takes over if it fails. Applies after a restart.
   675 Frame rate: How many pictures a second the iPhone sends for the map (25 by default). More can mean less delay but more work for
          the head unit. Applies after a restart.
   609 Check Control filter: Hooks the HMI to log Check Control popups; IDs in cc_filter get none. Off by default. Applies after a
-         restart.
-  272 Turn arrows in cluster and HUD: The iPhone's next turn as an arrow, as BMW navigation shows it., (image)
-  328 Fill toward the turn: Fills up as the turn gets closer. Applies after a restart., (image)
-  332 Blink near the turn: Blinks in the effect colour near the turn. Applies after a restart., (image)
-  534 Automatic: The colour that stands out best on this cluster, day and night., (image)
-  538 Grey: The cluster's own dim tone; it can look like roads not taken., (image)
-  542 Black: The filled part goes dark: the arrow seems to shrink., (image) -->
+         restart. -->
 <pluginApps>
   <pluginApp applicationType="Custom" insertStateID="20" insertAfterFocusID="8195" text="CarPlay Advanced Settings" textModel="10">
     <entryButton action="2" id="1" model="10" imageModel="153" text="CarPlay Advanced Settings"/>
@@ -113,23 +139,22 @@
         </actions>
       </combinedAction>
       <raAction id="5"/>
-      <hmiAction id="510" target="507"/>
-      <hmiAction id="80" target="81"/>
-      <hmiAction id="120" target="121"/>
+      <hmiAction id="782" target="783"/>
+      <hmiAction id="787" target="788"/>
       <hmiAction id="40" target="41"/>
+      <hmiAction id="222" target="223"/>
       <raAction id="144"/>
       <raAction id="9"/>
-      <raAction id="6"/>
-      <hmiAction id="43" target="44"/>
-      <raAction id="7"/>
-      <raAction id="46"/>
-      <raAction id="30"/>
-      <hmiAction id="49" target="50"/>
-      <raAction id="524"/>
-      <raAction id="154"/>
-      <raAction id="254"/>
-      <raAction id="262"/>
-      <raAction id="740"/>
+      <raAction id="792"/>
+      <raAction id="795"/>
+      <raAction id="798"/>
+      <raAction id="801"/>
+      <raAction id="84"/>
+      <raAction id="88"/>
+      <raAction id="96"/>
+      <raAction id="97"/>
+      <raAction id="98"/>
+      <hmiAction id="120" target="121"/>
       <hmiAction id="565" target="567"/>
       <hmiAction id="158" target="159"/>
       <hmiAction id="186" target="187"/>
@@ -138,9 +163,16 @@
       <raAction id="218"/>
       <raAction id="266"/>
       <raAction id="757"/>
-      <raAction id="765"/>
-      <raAction id="773"/>
-      <hmiAction id="222" target="223"/>
+      <raAction id="808"/>
+      <raAction id="811"/>
+      <raAction id="814"/>
+      <raAction id="817"/>
+      <raAction id="6"/>
+      <hmiAction id="43" target="44"/>
+      <raAction id="7"/>
+      <raAction id="46"/>
+      <raAction id="30"/>
+      <hmiAction id="49" target="50"/>
       <raAction id="124"/>
       <raAction id="125"/>
       <raAction id="126"/>
@@ -154,9 +186,9 @@
       <raAction id="165"/>
       <raAction id="173"/>
       <raAction id="177"/>
-      <raAction id="181"/>
       <raAction id="749"/>
       <raAction id="753"/>
+      <raAction id="181"/>
       <raAction id="189"/>
       <raAction id="193"/>
       <raAction id="197"/>
@@ -184,14 +216,10 @@
       <raAction id="732"/>
       <raAction id="655"/>
       <raAction id="663"/>
+      <raAction id="773"/>
+      <raAction id="765"/>
       <hmiAction id="671" target="672"/>
       <raAction id="604"/>
-      <raAction id="8"/>
-      <raAction id="84"/>
-      <raAction id="88"/>
-      <raAction id="96"/>
-      <raAction id="97"/>
-      <raAction id="98"/>
       <raAction id="620"/>
       <raAction id="624"/>
       <raAction id="628"/>
@@ -211,18 +239,57 @@
       <textIdModel id="10" textId="1"><synonyms/></textIdModel>
       <raBoolModel id="12"/>
       <textIdModel id="11" textId="2"><synonyms/></textIdModel>
-      <imageIdModel id="512" imageId="56002"/>
-      <textIdModel id="511" textId="105"><synonyms/></textIdModel>
-      <imageIdModel id="369" imageId="56008"/>
-      <textIdModel id="82" textId="18"><synonyms/></textIdModel>
-      <imageIdModel id="371" imageId="56003"/>
-      <textIdModel id="122" textId="26"><synonyms/></textIdModel>
+      <imageIdModel id="785" imageId="56009"/>
+      <textIdModel id="784" textId="191"><synonyms/></textIdModel>
+      <imageIdModel id="790" imageId="56002"/>
+      <textIdModel id="789" textId="192"><synonyms/></textIdModel>
       <imageIdModel id="372" imageId="56004"/>
       <textIdModel id="42" textId="9"><synonyms/></textIdModel>
+      <imageIdModel id="381" imageId="56007"/>
+      <textIdModel id="224" textId="51"><synonyms/></textIdModel>
       <imageIdModel id="374" imageId="56005"/>
       <textIdModel id="145" textId="32"><synonyms/></textIdModel>
       <imageIdModel id="375" imageId="56006"/>
       <textIdModel id="16" textId="6"><synonyms/></textIdModel>
+      <textIdModel id="528" textId="109"><synonyms/></textIdModel>
+      <raBoolModel id="793"/>
+      <textIdModel id="803" textId="193"><synonyms/></textIdModel>
+      <raBoolModel id="796"/>
+      <textIdModel id="804" textId="194"><synonyms/></textIdModel>
+      <raBoolModel id="799"/>
+      <textIdModel id="805" textId="195"><synonyms/></textIdModel>
+      <raBoolModel id="802"/>
+      <textIdModel id="806" textId="196"><synonyms/></textIdModel>
+      <textIdModel id="533" textId="111"><synonyms/></textIdModel>
+      <raBoolModel id="85"/>
+      <textIdModel id="86" textId="19"><synonyms/></textIdModel>
+      <raBoolModel id="89"/>
+      <textIdModel id="90" textId="20"><synonyms/></textIdModel>
+      <textIdModel id="547" textId="112"><synonyms/></textIdModel>
+      <raBoolModel id="99"/>
+      <textIdModel id="102" textId="22"><synonyms/></textIdModel>
+      <raBoolModel id="100"/>
+      <textIdModel id="103" textId="23"><synonyms/></textIdModel>
+      <raBoolModel id="101"/>
+      <textIdModel id="104" textId="24"><synonyms/></textIdModel>
+      <imageIdModel id="371" imageId="56003"/>
+      <textIdModel id="122" textId="26"><synonyms/></textIdModel>
+      <textIdModel id="568" textId="142"><synonyms/></textIdModel>
+      <textIdModel id="516" textId="106"><synonyms/></textIdModel>
+      <textIdModel id="160" textId="35"><synonyms/></textIdModel>
+      <textIdModel id="188" textId="42"><synonyms/></textIdModel>
+      <textIdModel id="204" textId="46"><synonyms/></textIdModel>
+      <textIdModel id="172" textId="38"><synonyms/></textIdModel>
+      <raBoolModel id="219"/>
+      <textIdModel id="220" textId="50"><synonyms/></textIdModel>
+      <raBoolModel id="267"/>
+      <textIdModel id="268" textId="61"><synonyms/></textIdModel>
+      <raBoolModel id="758"/>
+      <textIdModel id="759" textId="185"><synonyms/></textIdModel>
+      <raBoolModel id="809"/>
+      <raBoolModel id="812"/>
+      <raBoolModel id="815"/>
+      <raBoolModel id="818"/>
       <raBoolModel id="17"/>
       <textIdModel id="13" textId="3"><synonyms/></textIdModel>
       <textIdModel id="45" textId="10"><synonyms/></textIdModel>
@@ -233,38 +300,6 @@
       <raBoolModel id="32"/>
       <textIdModel id="34" textId="7"><synonyms/></textIdModel>
       <textIdModel id="51" textId="12"><synonyms/></textIdModel>
-      <raBoolModel id="525"/>
-      <textIdModel id="526" textId="108"><synonyms/></textIdModel>
-      <textIdModel id="528" textId="109"><synonyms/></textIdModel>
-      <raBoolModel id="155"/>
-      <textIdModel id="156" textId="34"><synonyms/></textIdModel>
-      <raBoolModel id="255"/>
-      <textIdModel id="256" textId="58"><synonyms/></textIdModel>
-      <raBoolModel id="263"/>
-      <textIdModel id="264" textId="60"><synonyms/></textIdModel>
-      <raBoolModel id="741"/>
-      <textIdModel id="742" textId="181"><synonyms/></textIdModel>
-      <textIdModel id="568" textId="142"><synonyms/></textIdModel>
-      <textIdModel id="516" textId="106"><synonyms/></textIdModel>
-      <textIdModel id="160" textId="35"><synonyms/></textIdModel>
-      <textIdModel id="188" textId="42"><synonyms/></textIdModel>
-      <textIdModel id="204" textId="46"><synonyms/></textIdModel>
-      <textIdModel id="172" textId="38"><synonyms/></textIdModel>
-      <raBoolModel id="219"/>
-      <textIdModel id="220" textId="50"><synonyms/></textIdModel>
-      <raBoolModel id="267"/>
-      <raBoolModel id="758"/>
-      <raBoolModel id="766"/>
-      <raBoolModel id="774"/>
-      <textIdModel id="775" textId="189"><synonyms/></textIdModel>
-      <textIdModel id="767" textId="187"><synonyms/></textIdModel>
-      <textIdModel id="268" textId="61"><synonyms/></textIdModel>
-      <textIdModel id="759" textId="185"><synonyms/></textIdModel>
-      <textIdModel id="763" textId="186"><synonyms/></textIdModel>
-      <textIdModel id="771" textId="188"><synonyms/></textIdModel>
-      <textIdModel id="780" textId="190"><synonyms/></textIdModel>
-      <imageIdModel id="381" imageId="56007"/>
-      <textIdModel id="224" textId="51"><synonyms/></textIdModel>
       <raBoolModel id="129"/>
       <textIdModel id="134" textId="27"><synonyms/></textIdModel>
       <raBoolModel id="130"/>
@@ -291,12 +326,12 @@
       <textIdModel id="175" textId="39"><synonyms/></textIdModel>
       <raBoolModel id="178"/>
       <textIdModel id="179" textId="40"><synonyms/></textIdModel>
-      <raBoolModel id="182"/>
-      <textIdModel id="183" textId="41"><synonyms/></textIdModel>
       <raBoolModel id="750"/>
       <textIdModel id="751" textId="183"><synonyms/></textIdModel>
       <raBoolModel id="754"/>
       <textIdModel id="755" textId="184"><synonyms/></textIdModel>
+      <raBoolModel id="182"/>
+      <textIdModel id="183" textId="41"><synonyms/></textIdModel>
       <raBoolModel id="190"/>
       <textIdModel id="191" textId="43"><synonyms/></textIdModel>
       <raBoolModel id="194"/>
@@ -347,23 +382,13 @@
       <textIdModel id="657" textId="165"><synonyms/></textIdModel>
       <raBoolModel id="664"/>
       <textIdModel id="665" textId="167"><synonyms/></textIdModel>
+      <raBoolModel id="774"/>
+      <textIdModel id="775" textId="189"><synonyms/></textIdModel>
+      <raBoolModel id="766"/>
+      <textIdModel id="767" textId="187"><synonyms/></textIdModel>
       <textIdModel id="673" textId="169"><synonyms/></textIdModel>
       <raBoolModel id="605"/>
       <textIdModel id="606" textId="152"><synonyms/></textIdModel>
-      <raBoolModel id="19"/>
-      <textIdModel id="15" textId="5"><synonyms/></textIdModel>
-      <textIdModel id="533" textId="111"><synonyms/></textIdModel>
-      <raBoolModel id="85"/>
-      <textIdModel id="86" textId="19"><synonyms/></textIdModel>
-      <raBoolModel id="89"/>
-      <textIdModel id="90" textId="20"><synonyms/></textIdModel>
-      <textIdModel id="547" textId="112"><synonyms/></textIdModel>
-      <raBoolModel id="99"/>
-      <textIdModel id="102" textId="22"><synonyms/></textIdModel>
-      <raBoolModel id="100"/>
-      <textIdModel id="103" textId="23"><synonyms/></textIdModel>
-      <raBoolModel id="101"/>
-      <textIdModel id="104" textId="24"><synonyms/></textIdModel>
       <raBoolModel id="621"/>
       <textIdModel id="622" textId="156"><synonyms/></textIdModel>
       <raBoolModel id="625"/>
@@ -388,39 +413,72 @@
       <textIdModel id="730" textId="178"><synonyms/></textIdModel>
       <textIdModel id="464" textId="2"><synonyms/></textIdModel>
       <textIdModel id="383" textId="64"><synonyms/></textIdModel>
-      <textIdModel id="520" textId="105"><synonyms/></textIdModel>
-      <textIdModel id="519" textId="107"><synonyms/></textIdModel>
-      <textIdModel id="469" textId="18"><synonyms/></textIdModel>
-      <textIdModel id="393" textId="69"><synonyms/></textIdModel>
-      <textIdModel id="470" textId="26"><synonyms/></textIdModel>
-      <textIdModel id="395" textId="70"><synonyms/></textIdModel>
+      <textIdModel id="951" textId="191"><synonyms/></textIdModel>
+      <textIdModel id="906" textId="197"><synonyms/></textIdModel>
+      <textIdModel id="952" textId="192"><synonyms/></textIdModel>
+      <textIdModel id="908" textId="198"><synonyms/></textIdModel>
       <textIdModel id="471" textId="9"><synonyms/></textIdModel>
       <textIdModel id="397" textId="71"><synonyms/></textIdModel>
+      <textIdModel id="491" textId="51"><synonyms/></textIdModel>
+      <textIdModel id="437" textId="91"><synonyms/></textIdModel>
       <textIdModel id="472" textId="32"><synonyms/></textIdModel>
       <textIdModel id="399" textId="72"><synonyms/></textIdModel>
       <textIdModel id="473" textId="6"><synonyms/></textIdModel>
       <textIdModel id="401" textId="73"><synonyms/></textIdModel>
-      <textIdModel id="474" textId="3"><synonyms/></textIdModel>
-      <textIdModel id="403" textId="74"><synonyms/></textIdModel>
-      <textIdModel id="477" textId="10"><synonyms/></textIdModel>
-      <textIdModel id="409" textId="77"><synonyms/></textIdModel>
-      <textIdModel id="478" textId="4"><synonyms/></textIdModel>
-      <textIdModel id="411" textId="78"><synonyms/></textIdModel>
-      <textIdModel id="479" textId="11"><synonyms/></textIdModel>
-      <textIdModel id="413" textId="79"><synonyms/></textIdModel>
-      <textIdModel id="480" textId="7"><synonyms/></textIdModel>
-      <textIdModel id="415" textId="80"><synonyms/></textIdModel>
-      <textIdModel id="481" textId="12"><synonyms/></textIdModel>
-      <textIdModel id="417" textId="81"><synonyms/></textIdModel>
-      <textIdModel id="531" textId="108"><synonyms/></textIdModel>
-      <textIdModel id="530" textId="110"><synonyms/></textIdModel>
-      <textIdModel id="466" textId="34"><synonyms/></textIdModel>
-      <textIdModel id="387" textId="66"><synonyms/></textIdModel>
-      <textIdModel id="467" textId="58"><synonyms/></textIdModel>
-      <textIdModel id="389" textId="67"><synonyms/></textIdModel>
-      <textIdModel id="468" textId="60"><synonyms/></textIdModel>
-      <textIdModel id="391" textId="68"><synonyms/></textIdModel>
-      <textIdModel id="747" textId="182"><synonyms/></textIdModel>
+      <textIdModel id="953" textId="193"><synonyms/></textIdModel>
+      <textIdModel id="910" textId="65"><synonyms/></textIdModel>
+      <textIdModel id="954" textId="194"><synonyms/></textIdModel>
+      <textIdModel id="912" textId="67"><synonyms/></textIdModel>
+      <textIdModel id="955" textId="195"><synonyms/></textIdModel>
+      <textIdModel id="914" textId="182"><synonyms/></textIdModel>
+      <textIdModel id="956" textId="196"><synonyms/></textIdModel>
+      <textIdModel id="916" textId="199"><synonyms/></textIdModel>
+      <textIdModel id="957" textId="19"><synonyms/></textIdModel>
+      <textIdModel id="918" textId="89"><synonyms/></textIdModel>
+      <textIdModel id="958" textId="20"><synonyms/></textIdModel>
+      <textIdModel id="920" textId="90"><synonyms/></textIdModel>
+      <textIdModel id="959" textId="22"><synonyms/></textIdModel>
+      <textIdModel id="922" textId="113"><synonyms/></textIdModel>
+      <textIdModel id="960" textId="23"><synonyms/></textIdModel>
+      <textIdModel id="924" textId="114"><synonyms/></textIdModel>
+      <textIdModel id="961" textId="24"><synonyms/></textIdModel>
+      <textIdModel id="926" textId="115"><synonyms/></textIdModel>
+      <textIdModel id="962" textId="26"><synonyms/></textIdModel>
+      <textIdModel id="928" textId="70"><synonyms/></textIdModel>
+      <textIdModel id="963" textId="35"><synonyms/></textIdModel>
+      <textIdModel id="930" textId="82"><synonyms/></textIdModel>
+      <textIdModel id="964" textId="42"><synonyms/></textIdModel>
+      <textIdModel id="932" textId="83"><synonyms/></textIdModel>
+      <textIdModel id="965" textId="46"><synonyms/></textIdModel>
+      <textIdModel id="934" textId="84"><synonyms/></textIdModel>
+      <textIdModel id="966" textId="38"><synonyms/></textIdModel>
+      <textIdModel id="936" textId="85"><synonyms/></textIdModel>
+      <textIdModel id="967" textId="50"><synonyms/></textIdModel>
+      <textIdModel id="938" textId="86"><synonyms/></textIdModel>
+      <textIdModel id="968" textId="61"><synonyms/></textIdModel>
+      <textIdModel id="940" textId="87"><synonyms/></textIdModel>
+      <textIdModel id="969" textId="185"><synonyms/></textIdModel>
+      <textIdModel id="942" textId="186"><synonyms/></textIdModel>
+      <textIdModel id="970" textId="193"><synonyms/></textIdModel>
+      <textIdModel id="944" textId="65"><synonyms/></textIdModel>
+      <textIdModel id="971" textId="194"><synonyms/></textIdModel>
+      <textIdModel id="946" textId="66"><synonyms/></textIdModel>
+      <textIdModel id="972" textId="195"><synonyms/></textIdModel>
+      <textIdModel id="948" textId="68"><synonyms/></textIdModel>
+      <textIdModel id="973" textId="196"><synonyms/></textIdModel>
+      <textIdModel id="950" textId="199"><synonyms/></textIdModel>
+      <textIdModel id="489" textId="19"><synonyms/></textIdModel>
+      <textIdModel id="433" textId="89"><synonyms/></textIdModel>
+      <textIdModel id="490" textId="20"><synonyms/></textIdModel>
+      <textIdModel id="435" textId="90"><synonyms/></textIdModel>
+      <textIdModel id="554" textId="22"><synonyms/></textIdModel>
+      <textIdModel id="549" textId="113"><synonyms/></textIdModel>
+      <textIdModel id="555" textId="23"><synonyms/></textIdModel>
+      <textIdModel id="551" textId="114"><synonyms/></textIdModel>
+      <textIdModel id="556" textId="24"><synonyms/></textIdModel>
+      <textIdModel id="553" textId="115"><synonyms/></textIdModel>
+      <textIdModel id="470" textId="26"><synonyms/></textIdModel>
+      <textIdModel id="395" textId="70"><synonyms/></textIdModel>
       <textIdModel id="482" textId="35"><synonyms/></textIdModel>
       <textIdModel id="419" textId="82"><synonyms/></textIdModel>
       <textIdModel id="483" textId="42"><synonyms/></textIdModel>
@@ -433,8 +491,19 @@
       <textIdModel id="427" textId="86"><synonyms/></textIdModel>
       <textIdModel id="487" textId="61"><synonyms/></textIdModel>
       <textIdModel id="429" textId="87"><synonyms/></textIdModel>
-      <textIdModel id="491" textId="51"><synonyms/></textIdModel>
-      <textIdModel id="437" textId="91"><synonyms/></textIdModel>
+      <textIdModel id="763" textId="186"><synonyms/></textIdModel>
+      <textIdModel id="474" textId="3"><synonyms/></textIdModel>
+      <textIdModel id="403" textId="74"><synonyms/></textIdModel>
+      <textIdModel id="477" textId="10"><synonyms/></textIdModel>
+      <textIdModel id="409" textId="77"><synonyms/></textIdModel>
+      <textIdModel id="478" textId="4"><synonyms/></textIdModel>
+      <textIdModel id="411" textId="78"><synonyms/></textIdModel>
+      <textIdModel id="479" textId="11"><synonyms/></textIdModel>
+      <textIdModel id="413" textId="79"><synonyms/></textIdModel>
+      <textIdModel id="480" textId="7"><synonyms/></textIdModel>
+      <textIdModel id="415" textId="80"><synonyms/></textIdModel>
+      <textIdModel id="481" textId="12"><synonyms/></textIdModel>
+      <textIdModel id="417" textId="81"><synonyms/></textIdModel>
       <textIdModel id="492" textId="27"><synonyms/></textIdModel>
       <textIdModel id="439" textId="92"><synonyms/></textIdModel>
       <textIdModel id="493" textId="28"><synonyms/></textIdModel>
@@ -471,46 +540,65 @@
       <textIdModel id="739" textId="180"><synonyms/></textIdModel>
       <textIdModel id="662" textId="166"><synonyms/></textIdModel>
       <textIdModel id="670" textId="168"><synonyms/></textIdModel>
+      <textIdModel id="780" textId="190"><synonyms/></textIdModel>
+      <textIdModel id="771" textId="188"><synonyms/></textIdModel>
       <textIdModel id="677" textId="170"><synonyms/></textIdModel>
       <textIdModel id="611" textId="153"><synonyms/></textIdModel>
-      <textIdModel id="465" textId="5"><synonyms/></textIdModel>
-      <textIdModel id="385" textId="65"><synonyms/></textIdModel>
-      <textIdModel id="489" textId="19"><synonyms/></textIdModel>
-      <textIdModel id="433" textId="89"><synonyms/></textIdModel>
-      <textIdModel id="490" textId="20"><synonyms/></textIdModel>
-      <textIdModel id="435" textId="90"><synonyms/></textIdModel>
-      <textIdModel id="554" textId="22"><synonyms/></textIdModel>
-      <textIdModel id="549" textId="113"><synonyms/></textIdModel>
-      <textIdModel id="555" textId="23"><synonyms/></textIdModel>
-      <textIdModel id="551" textId="114"><synonyms/></textIdModel>
-      <textIdModel id="556" textId="24"><synonyms/></textIdModel>
-      <textIdModel id="553" textId="115"><synonyms/></textIdModel>
       <raBoolModel id="62"/>
       <textIdModel id="63" textId="16"/>
       <raBoolModel id="251"/>
       <textIdModel id="252" textId="57"/>
       <raIntModel id="151" modelType="NativeStateID" value="3"/>
       <raPreviewModel id="271" modelType="StatePreview" previewState="270"/>
-      <raPreviewModel id="506" modelType="StatePreview" previewState="505"/>
-      <raPreviewModel id="289" modelType="StatePreview" previewState="288"/>
-      <raPreviewModel id="291" modelType="StatePreview" previewState="290"/>
+      <raPreviewModel id="821" modelType="StatePreview" previewState="820"/>
+      <raPreviewModel id="823" modelType="StatePreview" previewState="822"/>
       <raPreviewModel id="293" modelType="StatePreview" previewState="292"/>
+      <raPreviewModel id="337" modelType="StatePreview" previewState="336"/>
       <raPreviewModel id="295" modelType="StatePreview" previewState="294"/>
       <raPreviewModel id="297" modelType="StatePreview" previewState="296"/>
-      <raPreviewModel id="299" modelType="StatePreview" previewState="298"/>
-      <raPreviewModel id="305" modelType="StatePreview" previewState="304"/>
-      <raPreviewModel id="307" modelType="StatePreview" previewState="306"/>
-      <raPreviewModel id="309" modelType="StatePreview" previewState="308"/>
-      <raPreviewModel id="311" modelType="StatePreview" previewState="310"/>
-      <raPreviewModel id="313" modelType="StatePreview" previewState="312"/>
-      <raPreviewModel id="522" modelType="StatePreview" previewState="521"/>
-      <imageIdModel id="277" imageId="56102"/>
-      <raPreviewModel id="279" modelType="StatePreview" previewState="276"/>
-      <imageIdModel id="281" imageId="56103"/>
-      <raPreviewModel id="283" modelType="StatePreview" previewState="280"/>
-      <imageIdModel id="285" imageId="56104"/>
-      <raPreviewModel id="287" modelType="StatePreview" previewState="284"/>
-      <raPreviewModel id="744" modelType="StatePreview" previewState="745"/>
+      <imageIdModel id="825" imageId="56101"/>
+      <raPreviewModel id="827" modelType="StatePreview" previewState="824"/>
+      <imageIdModel id="829" imageId="56103"/>
+      <raPreviewModel id="831" modelType="StatePreview" previewState="828"/>
+      <imageIdModel id="833" imageId="56103"/>
+      <raPreviewModel id="835" modelType="StatePreview" previewState="832"/>
+      <raPreviewModel id="837" modelType="StatePreview" previewState="836"/>
+      <imageIdModel id="839" imageId="56105"/>
+      <raPreviewModel id="841" modelType="StatePreview" previewState="838"/>
+      <imageIdModel id="843" imageId="56106"/>
+      <raPreviewModel id="845" modelType="StatePreview" previewState="842"/>
+      <imageIdModel id="847" imageId="56109"/>
+      <raPreviewModel id="849" modelType="StatePreview" previewState="846"/>
+      <imageIdModel id="851" imageId="56110"/>
+      <raPreviewModel id="853" modelType="StatePreview" previewState="850"/>
+      <imageIdModel id="855" imageId="56111"/>
+      <raPreviewModel id="857" modelType="StatePreview" previewState="854"/>
+      <raPreviewModel id="859" modelType="StatePreview" previewState="858"/>
+      <raPreviewModel id="861" modelType="StatePreview" previewState="860"/>
+      <raPreviewModel id="863" modelType="StatePreview" previewState="862"/>
+      <raPreviewModel id="865" modelType="StatePreview" previewState="864"/>
+      <raPreviewModel id="867" modelType="StatePreview" previewState="866"/>
+      <raPreviewModel id="869" modelType="StatePreview" previewState="868"/>
+      <raPreviewModel id="871" modelType="StatePreview" previewState="870"/>
+      <raPreviewModel id="873" modelType="StatePreview" previewState="872"/>
+      <imageIdModel id="875" imageId="56101"/>
+      <raPreviewModel id="877" modelType="StatePreview" previewState="874"/>
+      <imageIdModel id="879" imageId="56102"/>
+      <raPreviewModel id="881" modelType="StatePreview" previewState="878"/>
+      <imageIdModel id="883" imageId="56104"/>
+      <raPreviewModel id="885" modelType="StatePreview" previewState="882"/>
+      <raPreviewModel id="887" modelType="StatePreview" previewState="886"/>
+      <imageIdModel id="329" imageId="56105"/>
+      <raPreviewModel id="331" modelType="StatePreview" previewState="328"/>
+      <imageIdModel id="333" imageId="56106"/>
+      <raPreviewModel id="335" modelType="StatePreview" previewState="332"/>
+      <imageIdModel id="535" imageId="56109"/>
+      <raPreviewModel id="537" modelType="StatePreview" previewState="534"/>
+      <imageIdModel id="539" imageId="56110"/>
+      <raPreviewModel id="541" modelType="StatePreview" previewState="538"/>
+      <imageIdModel id="543" imageId="56111"/>
+      <raPreviewModel id="545" modelType="StatePreview" previewState="542"/>
+      <raPreviewModel id="291" modelType="StatePreview" previewState="290"/>
       <raPreviewModel id="315" modelType="StatePreview" previewState="314"/>
       <raPreviewModel id="317" modelType="StatePreview" previewState="316"/>
       <raPreviewModel id="319" modelType="StatePreview" previewState="318"/>
@@ -518,9 +606,12 @@
       <raPreviewModel id="323" modelType="StatePreview" previewState="322"/>
       <raPreviewModel id="325" modelType="StatePreview" previewState="324"/>
       <raPreviewModel id="764" modelType="StatePreview" previewState="761"/>
-      <raPreviewModel id="772" modelType="StatePreview" previewState="769"/>
-      <raPreviewModel id="777" modelType="StatePreview" previewState="778"/>
-      <raPreviewModel id="337" modelType="StatePreview" previewState="336"/>
+      <raPreviewModel id="299" modelType="StatePreview" previewState="298"/>
+      <raPreviewModel id="305" modelType="StatePreview" previewState="304"/>
+      <raPreviewModel id="307" modelType="StatePreview" previewState="306"/>
+      <raPreviewModel id="309" modelType="StatePreview" previewState="308"/>
+      <raPreviewModel id="311" modelType="StatePreview" previewState="310"/>
+      <raPreviewModel id="313" modelType="StatePreview" previewState="312"/>
       <raPreviewModel id="339" modelType="StatePreview" previewState="338"/>
       <raPreviewModel id="341" modelType="StatePreview" previewState="340"/>
       <raPreviewModel id="343" modelType="StatePreview" previewState="342"/>
@@ -546,20 +637,10 @@
       <raPreviewModel id="736" modelType="StatePreview" previewState="737"/>
       <raPreviewModel id="659" modelType="StatePreview" previewState="660"/>
       <raPreviewModel id="667" modelType="StatePreview" previewState="668"/>
+      <raPreviewModel id="777" modelType="StatePreview" previewState="778"/>
+      <raPreviewModel id="772" modelType="StatePreview" previewState="769"/>
       <raPreviewModel id="674" modelType="StatePreview" previewState="675"/>
       <raPreviewModel id="608" modelType="StatePreview" previewState="609"/>
-      <imageIdModel id="273" imageId="56101"/>
-      <raPreviewModel id="275" modelType="StatePreview" previewState="272"/>
-      <imageIdModel id="329" imageId="56105"/>
-      <raPreviewModel id="331" modelType="StatePreview" previewState="328"/>
-      <imageIdModel id="333" imageId="56106"/>
-      <raPreviewModel id="335" modelType="StatePreview" previewState="332"/>
-      <imageIdModel id="535" imageId="56109"/>
-      <raPreviewModel id="537" modelType="StatePreview" previewState="534"/>
-      <imageIdModel id="539" imageId="56110"/>
-      <raPreviewModel id="541" modelType="StatePreview" previewState="538"/>
-      <imageIdModel id="543" imageId="56111"/>
-      <raPreviewModel id="545" modelType="StatePreview" previewState="542"/>
     </models>
     <events>
       <focusEvent id="152" targetModel="151"/>
@@ -569,14 +650,66 @@
         <components>
           <checkbox action="5" id="21" model="12" previewModel="271" text="" textModel="11"/>
           <separator id="508"/>
-          <button action="510" id="509" model="511" previewModel="506" imageModel="512" text=""/>
-          <button action="80" id="83" model="82" previewModel="289" imageModel="369" text=""/>
+          <button action="782" id="781" model="784" previewModel="821" imageModel="785" text=""/>
+          <button action="787" id="786" model="789" previewModel="823" imageModel="790" text=""/>
           <separator id="513"/>
-          <button action="120" id="123" model="122" previewModel="291" imageModel="371" text=""/>
           <button action="40" id="70" model="42" previewModel="293" imageModel="372" text=""/>
+          <button action="222" id="249" model="224" previewModel="337" imageModel="381" text=""/>
           <separator id="514"/>
           <button action="144" id="146" model="145" previewModel="295" imageModel="374" text=""/>
           <button action="9" id="25" model="16" previewModel="297" imageModel="375" text=""/>
+        </components>
+      </hmiState>
+      <hmiState id="783" text="Cluster" textModel="784">
+        <components>
+          <label id="819" model="528" text=""><properties><property id="2" value="false"/></properties></label>
+          <radiobutton action="792" id="791" model="793" previewModel="827" text="" textModel="803"/>
+          <radiobutton action="795" id="794" model="796" previewModel="831" text="" textModel="804"/>
+          <radiobutton action="798" id="797" model="799" previewModel="835" text="" textModel="805"/>
+          <radiobutton action="801" id="800" model="802" previewModel="837" text="" textModel="806"/>
+          <label id="888" model="533" text=""><properties><property id="2" value="false"/></properties></label>
+          <checkbox action="84" id="889" model="85" previewModel="841" text="" textModel="86"/>
+          <checkbox action="88" id="890" model="89" previewModel="845" text="" textModel="90"/>
+          <label id="891" model="547" text=""><properties><property id="2" value="false"/></properties></label>
+          <radiobutton action="96" id="892" model="99" previewModel="849" text="" textModel="102"/>
+          <radiobutton action="97" id="893" model="100" previewModel="853" text="" textModel="103"/>
+          <radiobutton action="98" id="894" model="101" previewModel="857" text="" textModel="104"/>
+          <button action="120" id="895" model="122" previewModel="859" imageModel="371" text=""/>
+          <button action="565" id="896" model="568" text=""/>
+          <label id="897" model="516" text=""><properties><property id="2" value="false"/></properties></label>
+          <button action="158" id="898" model="160" previewModel="861" text=""/>
+          <button action="186" id="899" model="188" previewModel="863" text=""/>
+          <button action="202" id="900" model="204" previewModel="865" text=""/>
+          <button action="170" id="901" model="172" previewModel="867" text=""/>
+          <checkbox action="218" id="902" model="219" previewModel="869" text="" textModel="220"/>
+          <checkbox action="266" id="903" model="267" previewModel="871" text="" textModel="268"/>
+          <checkbox action="757" id="904" model="758" previewModel="873" text="" textModel="759"/>
+        </components>
+      </hmiState>
+      <hmiState id="788" text="HUD" textModel="789">
+        <components>
+          <label id="527" model="528" text=""><properties><property id="2" value="false"/></properties></label>
+          <radiobutton action="808" id="807" model="809" previewModel="877" text="" textModel="803"/>
+          <radiobutton action="811" id="810" model="812" previewModel="881" text="" textModel="804"/>
+          <radiobutton action="814" id="813" model="815" previewModel="885" text="" textModel="805"/>
+          <radiobutton action="817" id="816" model="818" previewModel="887" text="" textModel="806"/>
+          <label id="532" model="533" text=""><properties><property id="2" value="false"/></properties></label>
+          <checkbox action="84" id="87" model="85" previewModel="331" text="" textModel="86"/>
+          <checkbox action="88" id="91" model="89" previewModel="335" text="" textModel="90"/>
+          <label id="546" model="547" text=""><properties><property id="2" value="false"/></properties></label>
+          <radiobutton action="96" id="105" model="99" previewModel="537" text="" textModel="102"/>
+          <radiobutton action="97" id="106" model="100" previewModel="541" text="" textModel="103"/>
+          <radiobutton action="98" id="107" model="101" previewModel="545" text="" textModel="104"/>
+          <button action="120" id="123" model="122" previewModel="291" imageModel="371" text=""/>
+          <button action="565" id="566" model="568" text=""/>
+          <label id="515" model="516" text=""><properties><property id="2" value="false"/></properties></label>
+          <button action="158" id="169" model="160" previewModel="315" text=""/>
+          <button action="186" id="201" model="188" previewModel="317" text=""/>
+          <button action="202" id="217" model="204" previewModel="319" text=""/>
+          <button action="170" id="185" model="172" previewModel="321" text=""/>
+          <checkbox action="218" id="221" model="219" previewModel="323" text="" textModel="220"/>
+          <checkbox action="266" id="269" model="267" previewModel="325" text="" textModel="268"/>
+          <checkbox action="757" id="760" model="758" previewModel="764" text="" textModel="759"/>
         </components>
       </hmiState>
       <hmiState id="41" text="iDrive controller" textModel="42">
@@ -591,27 +724,6 @@
           <checkbox action="46" id="73" model="47" previewModel="309" text="" textModel="48"/>
           <checkbox action="30" id="26" model="32" previewModel="311" text="" textModel="34"/>
           <button action="49" id="74" model="51" previewModel="313" text=""/>
-        </components>
-      </hmiState>
-      <hmiState id="81" text="HUD and cluster map (beta)" textModel="82">
-        <components>
-          <checkbox action="524" id="523" model="525" previewModel="522" text="" textModel="526"/>
-          <label id="527" model="528" text=""><properties><property id="2" value="false"/></properties></label>
-          <radiobutton action="154" id="157" model="155" previewModel="279" text="" textModel="156"/>
-          <radiobutton action="254" id="257" model="255" previewModel="283" text="" textModel="256"/>
-          <radiobutton action="262" id="265" model="263" previewModel="287" text="" textModel="264"/>
-          <radiobutton action="740" id="743" model="741" previewModel="744" text="" textModel="742"/>
-          <button action="565" id="566" model="568" text=""/>
-          <label id="515" model="516" text=""><properties><property id="2" value="false"/></properties></label>
-          <button action="158" id="169" model="160" previewModel="315" text=""/>
-          <button action="186" id="201" model="188" previewModel="317" text=""/>
-          <button action="202" id="217" model="204" previewModel="319" text=""/>
-          <button action="170" id="185" model="172" previewModel="321" text=""/>
-          <checkbox action="218" id="221" model="219" previewModel="323" text="" textModel="220"/>
-          <checkbox action="266" id="269" model="267" previewModel="325" text="" textModel="268"/>
-          <checkbox action="757" id="760" model="758" previewModel="764" text="" textModel="759"/>
-          <separator id="517"/>
-          <button action="222" id="249" model="224" previewModel="337" imageModel="381" text=""/>
         </components>
       </hmiState>
       <hmiState id="121" text="Car and HUD type" textModel="122">
@@ -697,18 +809,6 @@
           <checkbox action="604" id="607" model="605" previewModel="608" text="" textModel="606"/>
         </components>
       </hmiState>
-      <hmiState id="507" text="Turn arrows" textModel="511">
-        <components>
-          <checkbox action="8" id="24" model="19" previewModel="275" text="" textModel="15"/>
-          <label id="532" model="533" text=""><properties><property id="2" value="false"/></properties></label>
-          <checkbox action="84" id="87" model="85" previewModel="331" text="" textModel="86"/>
-          <checkbox action="88" id="91" model="89" previewModel="335" text="" textModel="90"/>
-          <label id="546" model="547" text=""><properties><property id="2" value="false"/></properties></label>
-          <radiobutton action="96" id="105" model="99" previewModel="537" text="" textModel="102"/>
-          <radiobutton action="97" id="106" model="100" previewModel="541" text="" textModel="103"/>
-          <radiobutton action="98" id="107" model="101" previewModel="545" text="" textModel="104"/>
-        </components>
-      </hmiState>
       <hmiState id="612" text="Wait time" textModel="615">
         <components>
           <radiobutton action="620" id="623" model="621" text="" textModel="622"/>
@@ -733,24 +833,24 @@
           <label id="382" model="383" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
-      <hmiState id="505" text="Turn arrows" textModel="520">
+      <hmiState id="820" text="Cluster" textModel="951">
         <components>
-          <label id="518" model="519" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="905" model="906" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
-      <hmiState id="288" text="HUD and cluster map (beta)" textModel="469">
+      <hmiState id="822" text="HUD" textModel="952">
         <components>
-          <label id="392" model="393" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-        </components>
-      </hmiState>
-      <hmiState id="290" text="Car and HUD type" textModel="470">
-        <components>
-          <label id="394" model="395" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="907" model="908" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
       <hmiState id="292" text="iDrive controller" textModel="471">
         <components>
           <label id="396" model="397" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="336" text="Tester options" textModel="491">
+        <components>
+          <label id="436" model="437" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
       <hmiState id="294" text="Restart CarPlay" textModel="472">
@@ -763,63 +863,155 @@
           <label id="400" model="401" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
-      <hmiState id="298" text="Knob tilts in CarPlay" textModel="474">
+      <hmiState id="824" text="Turn-by-turn arrows" textModel="953">
         <components>
-          <label id="402" model="403" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="909" model="910" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="826" model="825"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="304" text="Touchpad" textModel="477">
+      <hmiState id="828" text="Map" textModel="954">
         <components>
-          <label id="408" model="409" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="911" model="912" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="830" model="829"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="306" text="Use touchpad" textModel="478">
+      <hmiState id="832" text="Native guidance" textModel="955">
         <components>
-          <label id="410" model="411" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="913" model="914" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="834" model="833"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="308" text="Tap to click" textModel="479">
+      <hmiState id="836" text="Off" textModel="956">
         <components>
-          <label id="412" model="413" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="915" model="916" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
-      <hmiState id="310" text="Two-finger tap goes back" textModel="480">
+      <hmiState id="838" text="Fill toward the turn" textModel="957">
         <components>
-          <label id="414" model="415" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="917" model="918" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="840" model="839"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="312" text="Touchpad sensitivity" textModel="481">
+      <hmiState id="842" text="Blink near the turn" textModel="958">
         <components>
-          <label id="416" model="417" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="919" model="920" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="844" model="843"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="521" text="Use map or turn card" textModel="531">
+      <hmiState id="846" text="Automatic" textModel="959">
         <components>
-          <label id="529" model="530" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="921" model="922" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="848" model="847"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="276" text="Map in HUD" textModel="466">
+      <hmiState id="850" text="Grey" textModel="960">
         <components>
-          <label id="386" model="387" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="278" model="277"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+          <label id="923" model="924" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="852" model="851"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="280" text="Map in cluster" textModel="467">
+      <hmiState id="854" text="Black" textModel="961">
         <components>
-          <label id="388" model="389" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="282" model="281"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+          <label id="925" model="926" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="856" model="855"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
-      <hmiState id="284" text="Guidance in HUD" textModel="468">
+      <hmiState id="858" text="Car and HUD type" textModel="962">
         <components>
-          <label id="390" model="391" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="286" model="285"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+          <label id="927" model="928" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
-      <hmiState id="745" text="Guidance in cluster" textModel="742">
+      <hmiState id="860" text="Map size" textModel="963">
         <components>
-          <label id="746" model="747" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="748" model="281"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+          <label id="929" model="930" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="862" text="Map scale" textModel="964">
+        <components>
+          <label id="931" model="932" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="864" text="Map detail" textModel="965">
+        <components>
+          <label id="933" model="934" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="866" text="Map colours" textModel="966">
+        <components>
+          <label id="935" model="936" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="868" text="Keep map near turns" textModel="967">
+        <components>
+          <label id="937" model="938" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="870" text="Black map background" textModel="968">
+        <components>
+          <label id="939" model="940" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="872" text="Round map corners" textModel="969">
+        <components>
+          <label id="941" model="942" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="874" text="Turn-by-turn arrows" textModel="970">
+        <components>
+          <label id="943" model="944" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="876" model="875"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="878" text="Map" textModel="971">
+        <components>
+          <label id="945" model="946" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="880" model="879"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="882" text="Native guidance" textModel="972">
+        <components>
+          <label id="947" model="948" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="884" model="883"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="886" text="Off" textModel="973">
+        <components>
+          <label id="949" model="950" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="328" text="Fill toward the turn" textModel="489">
+        <components>
+          <label id="432" model="433" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="330" model="329"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="332" text="Blink near the turn" textModel="490">
+        <components>
+          <label id="434" model="435" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="334" model="333"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="534" text="Automatic" textModel="554">
+        <components>
+          <label id="548" model="549" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="536" model="535"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="538" text="Grey" textModel="555">
+        <components>
+          <label id="550" model="551" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="540" model="539"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="542" text="Black" textModel="556">
+        <components>
+          <label id="552" model="553" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <image id="544" model="543"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
+        </components>
+      </hmiState>
+      <hmiState id="290" text="Car and HUD type" textModel="470">
+        <components>
+          <label id="394" model="395" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
       <hmiState id="314" text="Map size" textModel="482">
@@ -857,9 +1049,34 @@
           <label id="762" model="763" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
-      <hmiState id="336" text="Tester options" textModel="491">
+      <hmiState id="298" text="Knob tilts in CarPlay" textModel="474">
         <components>
-          <label id="436" model="437" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+          <label id="402" model="403" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="304" text="Touchpad" textModel="477">
+        <components>
+          <label id="408" model="409" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="306" text="Use touchpad" textModel="478">
+        <components>
+          <label id="410" model="411" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="308" text="Tap to click" textModel="479">
+        <components>
+          <label id="412" model="413" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="310" text="Two-finger tap goes back" textModel="480">
+        <components>
+          <label id="414" model="415" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
+        </components>
+      </hmiState>
+      <hmiState id="312" text="Touchpad sensitivity" textModel="481">
+        <components>
+          <label id="416" model="417" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
         </components>
       </hmiState>
       <hmiState id="338" text="Automatic" textModel="492">
@@ -997,42 +1214,6 @@
       <hmiState id="609" text="Check Control filter" textModel="606">
         <components>
           <label id="610" model="611" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="620"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-        </components>
-      </hmiState>
-      <hmiState id="272" text="Turn arrows in cluster and HUD" textModel="465">
-        <components>
-          <label id="384" model="385" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="274" model="273"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
-        </components>
-      </hmiState>
-      <hmiState id="328" text="Fill toward the turn" textModel="489">
-        <components>
-          <label id="432" model="433" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="330" model="329"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
-        </components>
-      </hmiState>
-      <hmiState id="332" text="Blink near the turn" textModel="490">
-        <components>
-          <label id="434" model="435" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="334" model="333"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
-        </components>
-      </hmiState>
-      <hmiState id="534" text="Automatic" textModel="554">
-        <components>
-          <label id="548" model="549" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="536" model="535"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
-        </components>
-      </hmiState>
-      <hmiState id="538" text="Grey" textModel="555">
-        <components>
-          <label id="550" model="551" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="540" model="539"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
-        </components>
-      </hmiState>
-      <hmiState id="542" text="Black" textModel="556">
-        <components>
-          <label id="552" model="553" text=""><properties><property id="2" value="false"/><property id="9" value="560"/><property id="10" value="210"/><property id="20" value="0"/><property id="21" value="0"/></properties></label>
-          <image id="544" model="543"><properties><property id="9" value="549"/><property id="10" value="190"/><property id="20" value="0"/><property id="21" value="220"/></properties></image>
         </components>
       </hmiState>
     </hmiStates>

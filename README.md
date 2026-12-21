@@ -141,6 +141,9 @@ clusterhud, so this needs the default `--cluster`.
 - **Show** picks one place:
   - *Map in HUD*: a live CarPlay map in the HUD.
   - *Map in cluster*: the map as the cluster's picture-in-picture on a G30 or Supra cluster.
+    On a G-series car with a HUD the car decides where this map goes: in the HUD while the HUD is on, in the cluster when you
+    switch the HUD off in the iDrive menu. *Map in HUD* and *Map in cluster* both follow it. *Map in cluster* asks the iPhone
+    for the larger picture, which looks sharper in the cluster; *Map in HUD* asks for the HUD's smaller one.
   - *Turn card in HUD*: the iPhone's own turn card (arrow, distance, street), drawn by the iPhone. This is also meant for apps
     such as Waze, which send no route guidance data.
 - **Map settings**:
@@ -217,11 +220,11 @@ hashes:
 | 006_006_006 | ID5_1703-490-1650ZD Build 139 (MINI F54, 8.8") | tested in a car |
 | 006_017_006 | ID5_1803-510-1749MA Build 71 | not tried in a car yet |
 | NBTevo_ID5_1607_Release | ID5_1607-490-1610T Build 153 (BMW F20) | mapped by a contributor; Full-screen CarPlay **tested in a car**; that build's MINI layout has no CarPlay state to widen |
-| NBTevo_ID5_1811_Release | ID5_1811-490-1827D Build 34 (BMW F32) | mapped by a contributor; turn arrows and knob tilts **tested in a car**, Full-screen CarPlay not yet |
+| NBTevo_ID5_1811_Release | ID5_1811-490-1827D Build 34 (BMW F32) | mapped by a contributor; turn arrows and knob tilts **tested in a car**, Full-screen CarPlay layout checked offline |
 | NBTevo_ID5_1703_Release | ID5_1703-490-1650HA Build 79 (BMW F22, NBTevo_K17052I) | the installer's scan of a car's HMI, with which the full install ran in that car (full screen with split screen off, knob tilts, touchpad, HUD directions on the 6WA) |
 | NBTevo_ID5_1803_Release | ID5_1803-510-1749I Build 66 (BMW F30) | the installer's scan of a car's HMI, with which the full install ran in that car |
 | NBTevo_ID5_1903_Release | ID5_1903-490-1837J Build 41 (BMW F25, F36) | mapped from a car's HMI (`027cf939...`); full install not tried in a car. Another HmiMain3D of this build name (`233ac909...`, issue #27) goes through the scan |
-| NBTevo_ID5_1807_Release | ID5_1807-490-1809H Build 29 (BMW F10/F11 retrofit) | mapped from a car's HMI; full install not tried in a car |
+| NBTevo_ID5_1807_Release | ID5_1807-490-1809H Build 29 (BMW F10/F11 retrofit) | Full-screen CarPlay layout checked offline (#59). Full install untested in a car |
 
 On other iDrive 5 software the installer **searches the HMI for the places the plugin uses** (about 20 s on your computer). If it
 finds all of them, it asks whether to install with the addresses it found. Untested on that build, but the plugin checks every
@@ -314,26 +317,6 @@ Bash, WSL or OpenSSH. It records the head unit's host key in `%USERPROFILE%\.ssh
 Windows may warn about an unknown publisher (SmartScreen: *More info* > *Run anyway*): the program is not signed. It is built
 from `tools/winexe` (`tools/winexe/build.sh`, Go); the source and the build are in this repository.
 
-### Install with NBTApps
-
-The turn-by-turn install is also a package for [NBTApps](https://github.com/tom-pryor/nbtapps), the app store that installs
-packages from an Android phone through the NBTApps Agent on the head unit (agent 1.2.0 or later). The package carries the plugin
-files and this installer. Its hooks run `carplay-advanced.sh install --mode hud` (after the files are placed, also for an update)
-and `uninstall` (before they are removed) on the head unit, with the same backups as a run from a computer.
-
-It is the `--hud` install only. Knob tilts, knob zoom and the touchpad on iDrive 5 patch the HMI and need the installer run from a
-computer, which finds the software by hash. The package does not detect the generation, so on iDrive 6 the touchpad rows stay
-hidden; install from a computer to get them.
-
-```bash
-python3 tools/nbtapps_pkg.py build --nbtapps ../nbtapps/headunit --key you.key   # out/nbtpkg/<id>-<version>.nbtpkg, signed
-python3 tools/nbtapps_pkg.py record --nbtapps ../nbtapps/headunit                # out/nbtpkg/nbtpkg-record.json for a release
-```
-
-`--nbtapps` is `headunit/` of a checkout of tom-pryor/nbtapps, whose `tools/nbtpkg.py` builds and signs the archive (it is not kept
-here: its licence does not allow redistribution). `nbtapps/listing.json` is the package's listing for
-[nbtapps-packages](https://github.com/tom-pryor/nbtapps-packages). Keep the private key out of every repo.
-
 ## How it works
 
 The short version; [AGENTS.md](AGENTS.md) has everything: every hook, address, file format and finding from the car.
@@ -376,7 +359,6 @@ page with its descriptions and pictures.
 | `src/` | The plugin and its libraries (C / freestanding C++), the menu texts (`texts.py`, `menu_texts/`) and images |
 | `plugin/` | The built plugin: what the installer uploads |
 | `tests/` | Unit tests |
-| `nbtapps/` | The NBTApps package: its two hooks and its listing; `tools/nbtapps_pkg.py` builds it |
 | `tools/` | The HUD picture generator (from Mapbox's drawings), the previews, the menu editor, and scripts for the head unit and for car tests (`hud_probe.sh`, `hud_sim.sh`, `altscreen_*.py`) |
 | `docs/` | The HUD previews and colour charts |
 | `.claude/skills/` | Skills for AI coding agents (below) |
@@ -406,6 +388,10 @@ such agents as much as for people, and `.claude/skills/` holds two task guides t
   [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto),
   [luka-dev/mib2q-carplay-rgi](https://github.com/luka-dev/mib2q-carplay-rgi) and [f-io/LIVI](https://github.com/f-io/LIVI):
   findings and formats that helped (AGENTS.md, References).
+- **Special thanks** to **[Niz93](https://github.com/niz93)**, who tested build after build on a MINI digital cluster, and to
+  **[PirouetteFlip](https://github.com/PirouetteFlip)**, whose work on the BMW 6WB cluster and its HUD
+  ([bmw-evo-id6-carplay-advanced-6wb](https://github.com/PirouetteFlip/bmw-evo-id6-carplay-advanced-6wb)) taught us how that
+  cluster really behaves.
 - **Contributors**: [ghackt](https://github.com/ghackt) (the 1.2.x fixes, ported into 1.3.0, and 1.3.1-1.4.6, ported into 1.5.0:
   the iAP2 link fixes, the 6WB detection and windscreen-HUD copies, Car and HUD type, Restart CarPlay, the text encodings, the street
   fallback, the 1903 and 1807 builds, the `check` action and much more), [FreZZZeR](https://github.com/FreZZZeR) (`hud_box` /

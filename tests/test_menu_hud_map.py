@@ -177,30 +177,24 @@ class MenuHudMap(unittest.TestCase):
             r = self.run_in(d, 0, 0, 2, 0, mini=True)  # the HUD: its own sizes
             self.assertEqual(r['hud_video.off'], '248 116 64 0 0 438 0 1 40')
 
-    def test_map_page(self):
+    def test_map_rows_on_both_display_pages(self):
+        # 2.0: the map settings are rows of the display pages (Cluster 783, HUD 788), after the mode radios and the arrows' rows; the
+        # map page 81, its opt-in (524) and its four place radios are gone
         def app(f):
             t = (ROOT / 'plugin' / f).read_text()
             return ET.fromstring(t[t.index('<pluginApps'):]).find('pluginApp')
-        full = [(c.tag, c.get('action')) for c in app('CarPlayMenu.xml').find("hmiStates/hmiState[@id='81']/components")]
-        acts = [a for _, a in full if a]
-        # 2026-12-11: the opt-in, the three places (radios), then map size, scale, detail, colours, keep near turns, black background
-        self.assertEqual(acts[:11], ['524', '154', '254', '262', '740', '565', '158', '186', '202', '170', '218'])
-        self.assertEqual(acts[-1], '222')                                 # tester options last
-        self.assertEqual(full[0][0], 'checkbox')                          # "Use map or turn card" first
-        self.assertEqual([t for t, _ in full].count('label'), 2)          # "Show" and "Map settings"
-        main = [c.get('action') for c in app('CarPlayMenu.xml').find("hmiStates/hmiState[@id='20']/components")]
-        self.assertEqual([a for a in main if a][1:3], ['510', '80'])      # after Full-screen: Turn arrows >, the map page
-
-    def test_gated_rows_are_the_map_rows(self):
-        # cpm.cpp greys kMapGated while "Use map or turn card" is off: every row of page 81 between the opt-in and "Tester options"
+        a = app('CarPlayMenu.xml')
+        self.assertIsNone(a.find("hmiStates/hmiState[@id='81']"))
+        for page in ('783', '788'):
+            acts = [c.get('action') for c in a.find("hmiStates/hmiState[@id='%s']/components" % page) if c.get('action')]
+            self.assertEqual(acts[-8:], ['565', '158', '186', '202', '170', '218', '266', '757'], page)
+            for gone in ('524', '154', '254', '262', '740'):
+                self.assertNotIn(gone, acts, page)
+        main = [c.get('action') for c in a.find("hmiStates/hmiState[@id='20']/components")]
+        self.assertEqual([x for x in main if x][1:3], ['782', '787'])      # after Full-screen: Cluster >, HUD >
         cpp = (ROOT / 'src' / 'cpm.cpp').read_text()
-        gated = [int(x) for x in re.search(r'kMapGated\[\] = \{([^}]*)\}', cpp).group(1).split(',')]
-        t = (ROOT / 'plugin' / 'CarPlayMenu.xml').read_text()
-        page = ET.fromstring(t[t.index('<pluginApps'):]).find("pluginApp/hmiStates/hmiState[@id='81']/components")
-        rows = [int(c.get('id')) for c in page if c.tag in ('checkbox', 'radiobutton', 'button') and c.get('action') not in ('524', '222')]
-        self.assertEqual(sorted(gated), sorted(rows))
-        self.assertIn('kActMapUse = 524', cpp)
-        self.assertIn('kMdlMapUse = 525', cpp)
+        self.assertNotIn('kActMapUse', cpp)
+        self.assertNotIn('kMapGated', cpp)
 
 CARD_MAIN = r"""
 #include <fcntl.h>
@@ -216,6 +210,7 @@ u32 strLen(const char *s) { return (u32)strlen(s); }
 void logLine(const char *) {}
 void fileWrite(const char *path, const char *text) { int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666); if (fd < 0) return; long w = write(fd, text, strLen(text)); (void)w; close(fd); }
 int numsRead(const char *path, int *v, int cap) { FILE *f = fopen(path, "r"); if (!f) return -1; int n = 0; while (n < cap && fscanf(f, "%d", &v[n]) == 1) n++; fclose(f); return n; }
+bool fullHudPicked() { return getenv("TEST_FULL") != 0; }
 CONSTS
 BLOCK
 int main(int argc, char **argv) {
@@ -231,12 +226,14 @@ class MenuGuidanceUrl(unittest.TestCase):
     MAP = 'maps:/car/instrumentcluster/map?showETA=no&maneuverLayout=topAligned&showSpeedLimit=no'
     CARD = 'maps:/car/instrumentcluster/instructioncard'
     GUIDE = 'maps:/car/instrumentcluster?showETA=yes&maneuverLayout=topAligned&showSpeedLimit=no'
+    CLUSTER = 'maps:/car/instrumentcluster/map'  # the plain map URL Klepic95's G-series build asks for
 
     @classmethod
     def setUpClass(cls):
         cpm = (ROOT / 'src' / 'cpm.cpp').read_text()
         consts = '\n'.join(l for l in cpm.splitlines()
-                           if l.startswith(('const char *const kHudVideoUrl', 'const char *const kCardUrl', 'const char *const kGuideUrl')))
+                           if l.startswith(('const char *const kHudVideoUrl', 'const char *const kCardUrl', 'const char *const kGuideUrl',
+                                             'const char *const kFullHudUrl', 'const char *const kClusterMapUrl')))
         guide = cpm[cpm.index('int guideMode() {'):]
         guide = guide[:guide.index('\n}\n') + 3]
         block = guide + cpm[cpm.index('void urlFor(int k)'):cpm.index('// ---- "HUD settings"')]
@@ -250,17 +247,32 @@ class MenuGuidanceUrl(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def url(self, d, k, mode=None):
+    def url(self, d, k, mode=None, full=False):
         if mode is not None:
             Path(d, 'hud_guidance_mode').write_text('%d\n' % mode)
-        subprocess.run([self.exe, str(d), str(k)], check=True)
+        env = dict(__import__('os').environ)
+        env.pop('TEST_FULL', None)
+        if full:
+            env['TEST_FULL'] = '1'
+        subprocess.run([self.exe, str(d), str(k)], check=True, env=env)
         return Path(d, 'alt_screen_url').read_text()
+
+    def test_full_hud_asks_the_guidance_view(self):
+        # Map in HUD with Map size Full HUD: map with the turn card in the top left corner (above the F54's speed box)
+        full = 'maps:/car/instrumentcluster?showETA=no&maneuverLayout=leftAligned&showSpeedLimit=no'
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self.url(d, 0, full=True), full)
+            self.assertEqual(self.url(d, 0), self.MAP)            # Normal: the map
+            self.assertEqual(self.url(d, 1, full=True), self.CLUSTER)  # Map in cluster: the plain map, not the HUD's
+            self.assertEqual(self.url(d, 2, 1, full=True), self.CARD)  # Guidance in HUD keeps its own
+        cpm = (ROOT / 'src' / 'cpm.cpp').read_text()
+        self.assertIn('urlFollow();', cpm[cpm.index('void mapAreaFollow() {'):])
 
     def test_each_place_its_url(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, 'alt_screen_url').write_text('maps:/hand-written')
             self.assertEqual(self.url(d, 0), self.MAP)            # Map in HUD
-            self.assertEqual(self.url(d, 1), self.MAP)            # Map in cluster
+            self.assertEqual(self.url(d, 1), self.CLUSTER)        # Map in cluster: the plain map
             self.assertEqual(self.url(d, 2), self.GUIDE)          # Guidance in HUD, no mode yet: with map
             self.assertEqual(self.url(d, 2, 0), self.GUIDE)       # with map
             self.assertEqual(self.url(d, 2, 1), self.CARD)        # Apple Maps mode: the card alone
@@ -273,7 +285,7 @@ class MenuGuidanceUrl(unittest.TestCase):
         ticks = ticks[:ticks.index('\n}\n')]
         self.assertIn('bool forced = on && card && guideMode() != 0;', ticks)
         self.assertIn('hud_black_forced', ticks)
-        self.assertIn('const unsigned kRowsBlack[] = { 269 };', cpm)
+        self.assertIn('const unsigned kRowsBlack[] = { 269, 903 };', cpm)  # on the HUD and the Cluster page (2.0)
         alt = (ROOT / 'src' / 'altscreen.h').read_text()
         self.assertNotIn('flag_set("hud_black")) ', alt)
         self.assertIn('return flag_set("hud_black") || flag_set("hud_black_forced");', alt)
@@ -284,19 +296,10 @@ class MenuGuidanceUrl(unittest.TestCase):
         app = ET.fromstring(t[t.index('<pluginApps'):]).find('pluginApp')
         rows = [(c.tag, c.get('action')) for c in app.find("hmiStates/hmiState[@id='567']/components")]
         self.assertEqual(rows, [('radiobutton', '569'), ('radiobutton', '573'), ('radiobutton', '577')])
-        page = [(c.tag, c.get('action')) for c in app.find("hmiStates/hmiState[@id='81']/components")]
-        self.assertEqual(page[page.index(('radiobutton', '262')) + 1], ('radiobutton', '740'))  # Guidance in cluster under Guidance in HUD
-        self.assertEqual(page[page.index(('radiobutton', '740')) + 1], ('button', '565'))  # then Guidance settings
-
-    def test_main_page_row(self):
-        # 2026-12-11: the three places are radios on "HUD and cluster map (beta) >" under the opt-in, in both menus
-        for f in ('CarPlayMenu.xml',):  # one menu for both installs since 1.6.0
-            t = (ROOT / 'plugin' / f).read_text()
-            app = ET.fromstring(t[t.index('<pluginApps'):]).find('pluginApp')
-            self.assertIn('80', [c.get('action') for c in app.find("hmiStates/hmiState[@id='20']/components")], f)
-            rows = [(c.tag, c.get('action')) for c in app.find("hmiStates/hmiState[@id='81']/components")]
-            self.assertEqual([r for r in rows if r[1] in ('154', '254', '262')],
-                             [('radiobutton', '154'), ('radiobutton', '254'), ('radiobutton', '262')], f)
+        # 2.0: "Guidance settings >" is the first row of Native guidance on both display pages, before the map rows
+        for page in ('783', '788'):
+            rows = [(c.tag, c.get('action')) for c in app.find("hmiStates/hmiState[@id='%s']/components" % page)]
+            self.assertEqual(rows[rows.index(('button', '565')) + 1][0], 'label', page)   # then the header "Map settings"
 
 if __name__ == '__main__':
     unittest.main()

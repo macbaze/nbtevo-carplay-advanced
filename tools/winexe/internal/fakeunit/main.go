@@ -1,9 +1,11 @@
 // fakeunit: an SSH server for tests/test_installer.py that offers only what the head unit's OpenSSH 5.2 offers (ssh-rsa host key,
 // SHA-1 key exchange, hmac-sha1) and runs every command through the test's stand-in (-exec <program> <command>), so that
 // carplay-advanced.exe's own SSH client is tested against the test's fake head unit. Prints the port it listens on.
+// -authorized <file>: also key logins with those keys (the installer app's Wi-Fi path).
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/rsa"
 	"flag"
@@ -19,6 +21,7 @@ func main() {
 	pw := flag.String("password", "", "root password")
 	prog := flag.String("exec", "/bin/sh", "runs <prog> -c <command> (or <prog> <command> with -arg)")
 	logins := flag.String("logins", "", "file: one line per successful login")
+	authorized := flag.String("authorized", "", "file: authorized_keys lines that may log in with a key (the head unit's Wi-Fi sshd)")
 	flag.Parse()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -38,6 +41,23 @@ func main() {
 				return nil, nil
 			}
 			return nil, fmt.Errorf("wrong password")
+		},
+		PublicKeyCallback: func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if *authorized == "" || c.User() != "root" {
+				return nil, fmt.Errorf("no key login")
+			}
+			b, err := os.ReadFile(*authorized)
+			for err == nil && len(b) > 0 {
+				ak, _, _, rest, perr := ssh.ParseAuthorizedKey(b)
+				if perr != nil {
+					break
+				}
+				if bytes.Equal(ak.Marshal(), k.Marshal()) {
+					return nil, nil
+				}
+				b = rest
+			}
+			return nil, fmt.Errorf("key not authorized")
 		},
 		Config: ssh.Config{
 			KeyExchanges: []string{ssh.InsecureKeyExchangeDH14SHA1, ssh.InsecureKeyExchangeDH1SHA1},

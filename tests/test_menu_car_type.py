@@ -25,13 +25,12 @@ class MenuCarType(unittest.TestCase):
         for f in ('CarPlayMenu.xml',):  # one menu for both installs since 1.6.0
             app = app_of(ROOT / 'plugin' / f)
             main = app.find("hmiStates/hmiState[@id='20']/components")
-            effects = app.find("hmiStates/hmiState[@id='81']/components")
-            self.assertIn('120', [c.get('action') for c in main], f)             # 1.4.2: the button in the main menu
-            self.assertNotIn('120', [c.get('action') for c in effects], f)       # no longer under HUD effects
-            acts = [c.get('action') for c in main]
-            # 2026-12-10 menu clean-up: the set-up group (Car and HUD type, the controller) after the HUD rows, before the restarts
-            self.assertLess(acts.index('80'), acts.index('120'), f)
-            self.assertLess(acts.index('120'), acts.index('144'), f)
+            self.assertNotIn('120', [c.get('action') for c in main], f)          # 2.0: no longer on the root
+            # 2.0: a row of Turn-by-turn arrows on both display pages (Cluster 783, HUD 788), after the arrow style
+            for page in ('783', '788'):
+                acts = [c.get('action') for c in app.find("hmiStates/hmiState[@id='%s']/components" % page)]
+                self.assertIn('120', acts, (f, page))
+                self.assertLess(acts.index('96'), acts.index('120'), (f, page))
             self.assertEqual(app.find("actions/hmiAction[@id='120']").get('target'), '121', f)
             radios = app.find("hmiStates/hmiState[@id='121']/components").findall('radiobutton')
             got = [(int(r.get('action')), int(r.get('model'))) for r in radios]
@@ -99,18 +98,21 @@ class MenuCarType(unittest.TestCase):
         # 1.4.3: Effect colour > above Fill toward the turn and Blink near the turn, in both menus
         for f in ('CarPlayMenu.xml',):  # one menu for both installs since 1.6.0
             app = app_of(ROOT / 'plugin' / f)
-            # 2026-12-11: page "Turn arrows" (507), opened from the root's "Turn arrows >" (action 510): the on/off row (8), the header
-            # "Arrow style" with Fill and Blink, the header "Effect colour" with its radio buttons Automatic / Grey / Black (no page of
-            # their own since 2026-12-11); cpm.cpp's arrowGate greys all five while 8 is off
-            rows = [(c.tag, c.get('action')) for c in app.find("hmiStates/hmiState[@id='507']/components")]
-            self.assertEqual(rows, [('checkbox', '8'), ('label', None), ('checkbox', '84'), ('checkbox', '88'), ('label', None),
-                                    ('radiobutton', '96'), ('radiobutton', '97'), ('radiobutton', '98')], f)
-            self.assertIsNone(app.find("hmiStates/hmiState[@id='93']"), f)
-            self.assertIn('510', [c.get('action') for c in app.find("hmiStates/hmiState[@id='20']/components")], f)
+            # 2.0: the rows of Turn-by-turn arrows on the display pages (Cluster 783, HUD 788), under the mode's four radio buttons:
+            # the header "Arrow style" with Fill and Blink, the header "Effect colour" with Automatic / Grey / Black, Car and HUD type >;
+            # cpm.cpp shows them only while the page's mode is Turn-by-turn arrows (kRowsArrowsC / kRowsArrowsH, in page order)
             cpp = (ROOT / 'src' / 'cpm.cpp').read_text()
-            gated = re.search(r'kArrowGated\[\] = \{([^}]*)\}', cpp).group(1).replace(' ', '').split(',')
-            ids = [c.get('id') for c in app.find("hmiStates/hmiState[@id='507']/components") if c.get('action') in ('84', '88', '96', '97', '98')]
-            self.assertEqual(gated, ids, f)
+            self.assertIsNone(app.find("hmiStates/hmiState[@id='507']"), f)
+            self.assertIsNone(app.find("hmiStates/hmiState[@id='93']"), f)
+            for page, table in (('783', 'kRowsArrowsC'), ('788', 'kRowsArrowsH')):
+                comps = list(app.find("hmiStates/hmiState[@id='%s']/components" % page))
+                rows = [(c.tag, c.get('action')) for c in comps]
+                self.assertEqual(rows[0], ('label', None), page)                         # "Show"
+                self.assertEqual([t for t, _ in rows[1:5]], ['radiobutton'] * 4, page)  # the four modes
+                self.assertEqual(rows[5:13], [('label', None), ('checkbox', '84'), ('checkbox', '88'), ('label', None),
+                                              ('radiobutton', '96'), ('radiobutton', '97'), ('radiobutton', '98'), ('button', '120')], page)
+                shown = re.search(r'%s\[\] = \{([^}]*)\}' % table, cpp).group(1).replace(' ', '').split(',')
+                self.assertEqual(shown, [c.get('id') for c in comps[5:13]], page)
             # 2026-12-10: HUD debug log moved to Tester options
             tester = [c.get('action') for c in app.find("hmiStates/hmiState[@id='223']/components")]
             self.assertIn('108', tester, f)

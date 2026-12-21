@@ -25,6 +25,7 @@ void _exit(int);
 #include "hudvideo.h"
 #ifdef CPPIP_CHS
 #include "clusterhud.h"
+#include "pipfollow.h"
 #endif
 
 extern "C" {
@@ -109,6 +110,47 @@ void switchText(const char *name, char *out, unsigned cap) {
     out[n > 0 ? n : 0] = 0;
     return;
   }
+}
+// One line with what runs, at the start of the player and of a tester picture, so that a log sent in an issue says it (issue #89's
+// logs did not): the release from the installer's record (carplaymenu/install_record, "version=..."; "not recorded" where an installer
+// wrote none) and the clusterhud service shipped beside the plugin (Plugins/CarPlayMenu/clusterhud.version, build.sh).
+void versionsLog(const char *pre) {
+  char rec[256], ver[40], chs[24];
+  switchText("install_record", rec, sizeof rec);
+  ver[0] = 0;
+  for (unsigned i = 0; rec[i]; i++) {
+    if ((i == 0 || rec[i - 1] == '\n') && rec[i] == 'v' && rec[i + 1] == 'e' && rec[i + 2] == 'r' && rec[i + 3] == 's' &&
+        rec[i + 4] == 'i' && rec[i + 5] == 'o' && rec[i + 6] == 'n' && rec[i + 7] == '=') {
+      unsigned k = 0;
+      for (const char *s = rec + i + 8; *s && *s != '\n' && *s != '\r' && k + 1 < sizeof ver; s++)
+        ver[k++] = *s;
+      ver[k] = 0;
+      break;
+    }
+  }
+  static const char *const kChs[2] = { "/var/opt/hmi/data/rw/Plugins/CarPlayMenu/clusterhud.version",
+                                       "/fs/sda1/opt/hmi/data/ID5/Plugins/CarPlayMenu/clusterhud.version" };
+  chs[0] = 0;
+  for (int i = 0; i < 2 && !chs[0]; i++) {
+    int fd = open(kChs[i], 0);
+    if (fd < 0)
+      continue;
+    long n = read(fd, chs, sizeof chs - 1);
+    close(fd);
+    chs[n > 0 ? n : 0] = 0;
+    for (unsigned j = 0; chs[j]; j++)
+      if (chs[j] == '\n' || chs[j] == '\r')
+        chs[j] = 0;
+  }
+  char m[160];
+  unsigned k = 0;
+  const char *parts[5] = { pre, "CarPlay Advanced ", ver[0] ? ver : "(not recorded)", ", clusterhud service ",
+                           chs[0] ? chs : "(no clusterhud.version)" };
+  for (int p = 0; p < 5; p++)
+    for (const char *s = parts[p]; *s && k + 1 < sizeof m; s++)
+      m[k++] = *s;
+  m[k] = 0;
+  logLine(m);
 }
 // the HUD video's side of the plugin's test channel (hud.h runCmds): the batch beside the command file, then renamed into place (the
 // plugin never sees it half written); the plugin deletes the command file when it takes a batch and writes <file>.done after it
@@ -228,6 +270,59 @@ unsigned g_chsAskW, g_chsAskH, g_chsGuessLogged;  // the box hud_video asked for
 int g_chsBoxX, g_chsBoxY;
 unsigned g_chsBoxW, g_chsBoxH;
 bool g_chsCover;
+// Full HUD on the MINI F54 (family mini-f5x-hud, extended claim): a black box under the HUD's own speed digits, so they are not read
+// against the map; "km/h" right of them stays over the map. In the HUD's coordinates: from the box's left edge to x -11, from y 65 to
+// the box's bottom (seen in the car: -16 / 76 left the digits' edges over the map, -11 / 70 still too low). And a left margin: the
+// map moved 20 px right in the picture (its right 20 columns dropped, the left 20 black), so the map and the turn card in its top left
+// corner do not start at the HUD's left end (the owner, in the car 2026-12-21). HMIEmu's F54 HUD (units 010_002_000, the HUD content texture, x 0 = HUD x -158): the speed's digits are
+// right-aligned and end at x -18 (two digits from x -68), "km/h" from x -9 to 28; digits rows 78..114 of 119. Switch hud_speed_box "<right x> <top y> [left margin]"
+// moves them (margin 0..64, default 20), any other text in it turns both off. With "Round map corners" the map's two new outer corners (the left edge above the box,
+// the bottom edge right of it) are rounded too.
+bool g_chsF54;
+// The G-series High clusters (g30-high, supra-mid: clusterhud's someip-pip back end) have one picture-in-picture video sink, and the car
+// puts it on one display at a time: on the HUD while the HUD is on, on the cluster when it is switched off (the HMI's own setting). The
+// map area is available only where the sink is. Up to beta.17 the player claimed the display hud_video named (the menu's HUD or
+// cluster) and kept it: with the other one the map was shown nowhere, and turning the HUD off moved the sink and lost the map
+// (issue #89, G32 log: "sink on cluster, 620x313" / "hud.map now nobody's", nothing claimed the cluster). Now, on such a car, the map
+// goes where the sink is (chsFollow); the sink scales every picture to its own size with the aspect kept (pip_frame.c), so the size
+// the iPhone was asked for still serves. hud_video's display stays the first choice while both are available.
+bool g_chsPip;
+// "Full HUD" was asked (hud_video's x below 0). A picture-in-picture sink has no box beyond its own (the service reports the extended box
+// as the nominal one) and places nothing at an offset: the claim is plain, the picture at 0,0, and the sink's box goes to hud_area so
+// that Full HUD asks the iPhone for the HUD sink's shape from the next start (up to beta.17 the MINI F54's 408 x 119 at x -158).
+bool g_chsExtAsked;
+unsigned long long g_chsFollowNext;
+// the car (MINI F54): 5 px right of and 11 px above the HMIEmu-measured -16 / 76; the margin as the owner asked
+const int kSpeedBoxRight = -11, kSpeedBoxTop = 65, kMapLeft = 20;
+bool speedBox(int &right, int &top, int &left) {
+  char t[64];
+  switchText("hud_speed_box", t, sizeof t);
+  right = kSpeedBoxRight, top = kSpeedBoxTop, left = kMapLeft;
+  if (!t[0])
+    return true;
+  int v[3], n = 0;
+  for (const char *q = t; *q && n < 3;) {
+    while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r')
+      q++;
+    if (!*q)
+      break;
+    bool neg = *q == '-';
+    if (neg)
+      q++;
+    if (*q < '0' || *q > '9')
+      return false;
+    int x = 0;
+    while (*q >= '0' && *q <= '9')
+      x = x * 10 + (*q++ - '0');
+    v[n++] = neg ? -x : x;
+  }
+  if (n < 2 || (n == 3 && (v[2] < 0 || v[2] > 64)))
+    return false;
+  right = v[0], top = v[1];
+  if (n == 3)
+    left = v[2];
+  return true;
+}
 // the HUD's extended box kept on the disk (carplaymenu/hud_area "w h x y"): the menu's "Full HUD" asks the iPhone for it and draws it
 // there from the next start on (cpm.cpp mapBox, mapAreaFollow), as map_area does for the cluster
 void hudAreaKeep(unsigned w, unsigned h, int x, int y) {
@@ -288,6 +383,23 @@ void chsSummary() {
   pip::fmtU(t, "x", g_chsH);
   chsAppend(m, k, sizeof m, t);
   chsAppend(m, k, sizeof m, g_chsClaimed ? ", claimed" : ", not claimed");
+  // whether the service shows them: a claim is kept while the area is not available and its pictures are taken all the same (issue
+  // #89: "pictures taken, claimed" while the cluster's area had no owner and nothing was shown)
+  struct chs_caps caps;
+  memset(&caps, 0, sizeof caps);
+  if (g_chsClaimed && chs_caps(g_chs, &caps) == CHS_OK && g_chsDisplay < CHS_DISPLAYS) {
+    const char *o = caps.display[g_chsDisplay].area[CHS_AREA_MAP].owner, *me = "carplay-video";
+    unsigned i = 0;
+    while (me[i] && o[i] == me[i])
+      i++;
+    if (!me[i] && !o[i])
+      chsAppend(m, k, sizeof m, ", shown");
+    else {
+      chsAppend(m, k, sizeof m, ", NOT SHOWN: the area is ");
+      chsAppend(m, k, sizeof m, o[0] ? o : "nobody's");
+      chsAppend(m, k, sizeof m, caps.display[g_chsDisplay].area[CHS_AREA_MAP].available ? "" : " (not available)");
+    }
+  }
   logLine(m);
 }
 void chsLog(const char *pre, int code, const char *post) {
@@ -303,15 +415,59 @@ void chsLog(const char *pre, int code, const char *post) {
   m[k] = 0;
   logLine(m);
 }
+// A picture-in-picture cluster (above, g_chsPip): the map moved to the display the car's video sink is on, when it is not on the one
+// claimed (pipfollow.h). Returns true when the display changed: the claim and the box are asked again.
+bool chsFollow() {
+  struct chs_caps caps;
+  memset(&caps, 0, sizeof caps);
+  if (chs_caps(g_chs, &caps) != CHS_OK || g_chsDisplay >= CHS_DISPLAYS)
+    return false;
+  if (!pipf::isPip(caps))
+    return false;
+  if (!g_chsPip) {
+    g_chsPip = true;
+    logLine("hud video: picture-in-picture cluster: the map goes to the display the car's video sink is on (the HUD while it is on, "
+            "else the cluster)");
+    if (g_chsClaimed && g_chsExt) {  // claimed for Full HUD before the service knew: claimed again plain, the box asked again
+      chs_release(g_chs, g_chsDisplay, CHS_AREA_MAP);
+      g_chsClaimed = false, g_chsExt = false, g_chsProbed = false, g_chsProbeNext = 0;
+      g_chsBoxW = g_chsBoxH = 0, g_chsCover = false;
+    }
+  }
+  const unsigned char other = pipf::target(caps, g_chsDisplay);
+  if (other == g_chsDisplay)
+    return false;
+  if (g_chsClaimed) {
+    struct chs_bitmap e;
+    memset(&e, 0, sizeof e);
+    chs_bitmap(g_chs, g_chsDisplay, CHS_AREA_MAP, &e);  // pixels 0: the picture removed
+    chs_release(g_chs, g_chsDisplay, CHS_AREA_MAP);
+    g_chsClaimed = false;
+  }
+  g_chsDisplay = other;
+  g_chsProbed = false, g_chsProbeNext = 0, g_chsGuessLogged = 0;
+  g_chsBoxW = g_chsBoxH = 0, g_chsCover = false;
+  logLine(other == CHS_DISPLAY_CLUSTER ? "hud video: the car moved its video sink to the cluster (the HUD off): the map follows"
+                                       : "hud video: the car moved its video sink to the HUD (the HUD on): the map follows");
+  return true;
+}
+bool chsProbe(unsigned w, unsigned h);
 void chsIdle() {
   if (!g_chs)
     return;
   chsSummary();
   struct chs_event ev;
   int r;
+  bool caps = false;
   while ((r = chs_poll(g_chs, &ev)) == 1) {
-    if (ev.display != g_chsDisplay && ev.type != CHS_EV_REFUSED)
+    // CHS_EV_CAPS_CHANGED and RESTARTED concern the whole car and come with display 0 (the cluster): up to beta.17 the HUD's player
+    // dropped them, so it never claimed again nor asked its box again after the service measured the unit
+    if (ev.display != g_chsDisplay && ev.type != CHS_EV_REFUSED && ev.type != CHS_EV_CAPS_CHANGED && ev.type != CHS_EV_RESTARTED)
       continue;
+    if (ev.type == CHS_EV_BITMAP_FREE)
+      continue;  // the hand-over's own pace (hudvideo.h tries every turn): nothing to log
+    if (ev.type == CHS_EV_CAPS_CHANGED || ev.type == CHS_EV_RESTARTED)
+      caps = true;
     static const char *const T[] = { "none", "owned", "preempted", "resumed", "factory", "caps changed", "restarted", "refused" };
     char m[96];
     unsigned k = 0;
@@ -344,6 +500,16 @@ void chsIdle() {
       }
     }
   }
+  // the sink followed at once after a change, else twice a second (a caps change may come before the sink's own event is in)
+  unsigned long long now = g_api.now_us();
+  if (caps || now >= g_chsFollowNext) {
+    g_chsFollowNext = now + 500000ull;
+    chsFollow();
+  }
+  // the box asked here too, not only when a picture comes: parked with a still map the iPhone sends a picture now and then, and the box
+  // was never measured in such a session (issue #89: two pictures in 30 s, no "map area of the family" line, nothing fitted or saved)
+  if (g_chsClaimed && !g_chsProbed && g_chsW && g_chsH && !g_chsFitW)
+    chsProbe(g_chsW, g_chsH);
 }
 #include "cptest.h"
 // librghook's guidance file: route_state 1, 5 or 6 = a route is being guided
@@ -366,6 +532,98 @@ bool chsGuiding() {
       char c = b[i + k];
       return c == '1' || c == '5' || c == '6';
     }
+  }
+  return false;
+}
+// The area's size, asked of the service (chs_bitmap_probe) from chsPicture with the picture of the moment and from chsIdle with the last
+// one (w x h). true: another picture size is wanted (g_chsFitW / g_chsFitH, the player shrinks the next one). A picture larger than its
+// box is fitted inside it, whole (aspect kept, width a multiple of 4; never cropped).
+// Only once the service knows the unit's family (below): until then the box is asked again every second and neither fitted to nor
+// saved, so map_area (the size the iPhone is asked for from the next start) is the unit's own. Asked again after
+// CHS_EV_CAPS_CHANGED / RESTARTED (chsIdle).
+bool chsProbe(unsigned w, unsigned h) {
+  if (g_chsProbed || g_api.now_us() < g_chsProbeNext)
+    return false;
+  g_chsProbeNext = g_api.now_us() + 1000000ull;
+  struct chs_bitmap_info bi;
+  memset(&bi, 0, sizeof bi);
+  int pr = chs_bitmap_probe(g_chs, g_chsDisplay, CHS_AREA_MAP, &bi);
+  // the family known: found on the unit, kept from an earlier start or set by switch (display source not GUESSED). Before that
+  // the service runs on its generic profile and the box is another family's. The box itself may stay the profile's: the MINI
+  // digital cluster refuses ImageGetSize, so its 356 x 144 is never "measured", and is right.
+  struct chs_caps caps;
+  memset(&caps, 0, sizeof caps);
+  unsigned char fam = chs_caps(g_chs, &caps) == CHS_OK && g_chsDisplay < CHS_DISPLAYS ? caps.display[g_chsDisplay].source : 0;
+  bool known = bi.source == CHS_SRC_MEASURED || fam == CHS_SRC_MEASURED || fam == CHS_SRC_PROFILE;
+  if (pr >= 0 && bi.supported && known) {
+    g_chsProbed = true;
+    unsigned bw = g_chsExt && bi.extended.w ? bi.extended.w : bi.nominal.w, bh = g_chsExt && bi.extended.h ? bi.extended.h : bi.nominal.h;
+    {
+      char m[64];
+      unsigned k = 0;
+      chsAppend(m, k, sizeof m, "hud video: cluster family ");
+      chsAppend(m, k, sizeof m, caps.family[0] ? caps.family : "(not named)");
+      logLine(m);
+      const char *f54 = "mini-f5x-hud";
+      unsigned i = 0;
+      while (f54[i] && caps.family[i] == f54[i])
+        i++;
+      g_chsF54 = !f54[i] && !caps.family[i] && g_chsDisplay != CHS_DISPLAY_CLUSTER;
+    }
+    chsLog("hud video: the map area of the family above, width ", (int)bw, "");
+    chsLog("  height ", (int)bh, "");
+    unsigned fw = g_chsAskW, fh = g_chsAskH;  // back to the asked box when it fits now
+    if (bw && bh && g_chsDisplay == CHS_DISPLAY_CLUSTER) {
+      // The cluster (2.0.0-beta.10): the picture always has the box's shape; one of another aspect (the iPhone told another size
+      // at this start: Connectivity reads alt_screen once) is cropped in its middle (g_hud.cover), never fitted whole into a
+      // smaller picture (up to beta.9 the MINI digital's 800 x 480 became a 240 x 144 one). The MINI digital's box (356 x 144)
+      // is 112 rows high with "Map size" Normal (cpm.cpp mapBox: above the mileage row), whole with Full HUD (cluster_map_full).
+      if (!mapAreaIs(bw & ~3u, bh))
+        mapAreaSave(bw & ~3u, bh);
+      unsigned tw = bw & ~3u, th = bh;
+      if (tw == 356 && th == 144 && !switchOn("cluster_map_full"))
+        th = 112;
+      fw = tw < g_chsAskW ? tw : g_chsAskW, fh = th < g_chsAskH ? th : g_chsAskH;
+      if ((fw & ~3u) != w || fh != h) {
+        chsLog("hud video: the cluster's map box, width ", (int)(fw & ~3u), "");
+        chsLog("  height ", (int)fh, "");
+      }
+    } else if (bw && bh && g_chsExt && bi.extended.w && bi.extended.h) {
+      // Full HUD: the whole box. A picture larger than it keeps the box's shape, cropped in its middle (the iPhone is asked for the
+      // box itself from the next start: hud_area), never fitted whole into a strip of it
+      g_chsBoxX = bi.extended.x, g_chsBoxY = bi.extended.y, g_chsBoxW = bw, g_chsBoxH = bh;
+      hudAreaKeep(bw, bh, bi.extended.x, bi.extended.y);
+      chsLog("hud video: the HUD's whole box from x ", bi.extended.x, "");
+      chsLog("  y ", bi.extended.y, "");
+      if (g_chsAskW > bw || g_chsAskH > bh) {
+        fw = g_chsAskW < bw ? g_chsAskW : bw, fh = g_chsAskH < bh ? g_chsAskH : bh;
+        g_chsCover = true;
+        chsLog("hud video: the picture is larger than the HUD's whole box, its middle taken, width ", (int)(fw & ~3u), "");
+        chsLog("  height ", (int)fh, "");
+      }
+    } else if (bw && bh && g_chsPip && g_chsExtAsked && g_chsDisplay == CHS_DISPLAY_HUD) {
+      // Full HUD on a picture-in-picture HUD: the sink's own box is the whole box (the service reports no other). Kept as the HUD's
+      // whole box at 0,0, so that Full HUD asks the iPhone for the sink's shape from the next start; this session's picture is
+      // fitted whole into it (the next branch's rule)
+      hudAreaKeep(bw & ~3u, bh, 0, 0);
+      if (g_chsAskW > bw || g_chsAskH > bh) {
+        fw = bw, fh = pip::hvDiv(g_chsAskH * bw, g_chsAskW);
+        if (fh > bh)
+          fh = bh, fw = pip::hvDiv(g_chsAskW * bh, g_chsAskH);
+      }
+    } else if (bw && bh && (g_chsAskW > bw || g_chsAskH > bh)) {
+      fw = bw, fh = pip::hvDiv(g_chsAskH * bw, g_chsAskW);  // fit by width, else by height
+      if (fh > bh)
+        fh = bh, fw = pip::hvDiv(g_chsAskW * bh, g_chsAskH);
+      chsLog("hud video: the map area is smaller than the picture, fitted whole to width ", (int)(fw & ~3u), "");
+      chsLog("  height ", (int)fh, "");
+    }
+    if ((fw & ~3u) != w || fh != h) {
+      g_chsFitW = fw & ~3u, g_chsFitH = fh;
+      return true;
+    }
+  } else if (pr >= 0 && bi.supported && g_chsGuessLogged++ < 3) {
+    chsLog("hud video: the cluster's family not known yet (source ", fam, "): the map area asked again in 1 s");
   }
   return false;
 }
@@ -412,108 +670,21 @@ int chsPicture(const unsigned char *bgra, unsigned w, unsigned h, int x, int y) 
   }
   if (g_chsHold)
     return 0;
+  g_chsExtAsked = x < 0 || y < 0;
   if (!g_chsClaimed) {
-    g_chsExt = x < 0 || y < 0;
+    // a picture-in-picture sink: no extended box, nothing placed at an offset (g_chsExtAsked above)
+    g_chsExt = (x < 0 || y < 0) && !g_chsPip;
     int r = chs_claim(g_chs, g_chsDisplay, CHS_AREA_MAP, CHS_KIND_BITMAP, g_chsExt ? CHS_CLAIM_EXTENDED : 0);
-    chsLog("hud video: claim of the HUD map area: ", r, g_chsExt ? " (extended)" : "");
+    chsLog(g_chsDisplay == CHS_DISPLAY_CLUSTER ? "hud video: claim of the cluster map area: " : "hud video: claim of the HUD map area: ", r,
+           g_chsExt ? " (extended)" : "");
     if (r && r != CHS_E_PENDING)
       return -1;
     g_chsClaimed = true;
   }
-  // The area's size: a picture larger than its box is fitted inside it, whole (aspect kept, width a multiple of 4; never cropped).
-  // Only once the service knows the unit's family (below): until then the box is asked again every second and neither fitted to nor
-  // saved, so map_area (the size the iPhone is asked for from the next start) is the unit's own. Asked again after
-  // CHS_EV_CAPS_CHANGED / RESTARTED (chsIdle).
-  if (!g_chsProbed && g_api.now_us() >= g_chsProbeNext) {
-    g_chsProbeNext = g_api.now_us() + 1000000ull;
-    struct chs_bitmap_info bi;
-    memset(&bi, 0, sizeof bi);
-    int pr = chs_bitmap_probe(g_chs, g_chsDisplay, CHS_AREA_MAP, &bi);
-    // the family known: found on the unit, kept from an earlier start or set by switch (display source not GUESSED). Before that
-    // the service runs on its generic profile and the box is another family's. The box itself may stay the profile's: the MINI
-    // digital cluster refuses ImageGetSize, so its 356 x 144 is never "measured", and is right.
-    struct chs_caps caps;
-    memset(&caps, 0, sizeof caps);
-    unsigned char fam = chs_caps(g_chs, &caps) == CHS_OK && g_chsDisplay < CHS_DISPLAYS ? caps.display[g_chsDisplay].source : 0;
-    bool known = bi.source == CHS_SRC_MEASURED || fam == CHS_SRC_MEASURED || fam == CHS_SRC_PROFILE;
-    if (pr >= 0 && bi.supported && known) {
-      g_chsProbed = true;
-      unsigned bw = g_chsExt && bi.extended.w ? bi.extended.w : bi.nominal.w, bh = g_chsExt && bi.extended.h ? bi.extended.h : bi.nominal.h;
-      {
-        char m[64];
-        unsigned k = 0;
-        chsAppend(m, k, sizeof m, "hud video: cluster family ");
-        chsAppend(m, k, sizeof m, caps.family[0] ? caps.family : "(not named)");
-        logLine(m);
-      }
-      chsLog("hud video: the map area of the family above, width ", (int)bw, "");
-      chsLog("  height ", (int)bh, "");
-      unsigned fw = g_chsAskW, fh = g_chsAskH;  // back to the asked box when it fits now
-      if (bw && bh && g_chsDisplay == CHS_DISPLAY_CLUSTER) {
-        // The cluster (2.0.0-beta.10): the picture always has the box's shape; one of another aspect (the iPhone told another size
-        // at this start: Connectivity reads alt_screen once) is cropped in its middle (g_hud.cover), never fitted whole into a
-        // smaller picture (up to beta.9 the MINI digital's 800 x 480 became a 240 x 144 one). The MINI digital's box (356 x 144)
-        // is 112 rows high with "Map size" Normal (cpm.cpp mapBox: above the mileage row), whole with Full HUD (cluster_map_full).
-        if (!mapAreaIs(bw & ~3u, bh))
-          mapAreaSave(bw & ~3u, bh);
-        unsigned tw = bw & ~3u, th = bh;
-        if (tw == 356 && th == 144 && !switchOn("cluster_map_full"))
-          th = 112;
-        fw = tw < g_chsAskW ? tw : g_chsAskW, fh = th < g_chsAskH ? th : g_chsAskH;
-        if ((fw & ~3u) != w || fh != h) {
-          chsLog("hud video: the cluster's map box, width ", (int)(fw & ~3u), "");
-          chsLog("  height ", (int)fh, "");
-        }
-      } else if (bw && bh && g_chsExt && bi.extended.w && bi.extended.h) {
-        // Full HUD: the whole box. A picture larger than it keeps the box's shape, cropped in its middle (the iPhone is asked for the
-        // box itself from the next start: hud_area), never fitted whole into a strip of it
-        g_chsBoxX = bi.extended.x, g_chsBoxY = bi.extended.y, g_chsBoxW = bw, g_chsBoxH = bh;
-        hudAreaKeep(bw, bh, bi.extended.x, bi.extended.y);
-        chsLog("hud video: the HUD's whole box from x ", bi.extended.x, "");
-        chsLog("  y ", bi.extended.y, "");
-        if (g_chsAskW > bw || g_chsAskH > bh) {
-          fw = g_chsAskW < bw ? g_chsAskW : bw, fh = g_chsAskH < bh ? g_chsAskH : bh;
-          g_chsCover = true;
-          chsLog("hud video: the picture is larger than the HUD's whole box, its middle taken, width ", (int)(fw & ~3u), "");
-          chsLog("  height ", (int)fh, "");
-        }
-      } else if (bw && bh && (g_chsAskW > bw || g_chsAskH > bh)) {
-        fw = bw, fh = pip::hvDiv(g_chsAskH * bw, g_chsAskW);  // fit by width, else by height
-        if (fh > bh)
-          fh = bh, fw = pip::hvDiv(g_chsAskW * bh, g_chsAskH);
-        chsLog("hud video: the map area is smaller than the picture, fitted whole to width ", (int)(fw & ~3u), "");
-        chsLog("  height ", (int)fh, "");
-      }
-      if ((fw & ~3u) != w || fh != h) {
-        g_chsFitW = fw & ~3u, g_chsFitH = fh;
-        return 0;
-      }
-    } else if (pr >= 0 && bi.supported && g_chsGuessLogged++ < 3) {
-      chsLog("hud video: the cluster's family not known yet (source ", fam, "): the map area asked again in 1 s");
-    }
-  }
-  const unsigned char *pix = bgra;
-  static unsigned roundN;
-  static bool roundOn;
-  if ((roundN++ & 15) == 0)
-    roundOn = switchOn("hud_map_round");
-  if (roundOn && w >= 16 && h >= 16 && w * h * 4 <= sizeof g_roundBuf) {
-    // "Round map corners": the four corners go transparent (a HUD shows black as no light). A copy: the decoder's picture is its
-    // reference for the next one, so it is never written to. Radius a fifth of the shorter side; pixel centres outside the circle.
-    memcpy(g_roundBuf, bgra, w * h * 4);
-    unsigned r = (w < h ? w : h) / 5;
-    for (unsigned j = 0; j < r; j++)
-      for (unsigned i = 0; i < r; i++) {
-        long dx = 2 * (long)(r - i) - 1, dy = 2 * (long)(r - j) - 1;
-        if (dx * dx + dy * dy <= 4 * (long)r * (long)r)
-          continue;
-        memset(g_roundBuf + (j * w + i) * 4, 0, 4);
-        memset(g_roundBuf + (j * w + (w - 1 - i)) * 4, 0, 4);
-        memset(g_roundBuf + ((h - 1 - j) * w + i) * 4, 0, 4);
-        memset(g_roundBuf + ((h - 1 - j) * w + (w - 1 - i)) * 4, 0, 4);
-      }
-    pix = g_roundBuf;
-  }
+  if (chsProbe(w, h))
+    return 0;
+  if (g_chsPip)
+    x = y = 0;
   if (g_chsExt && g_chsBoxW && g_chsBoxH) {  // inside the HUD's whole box, hud_video's place moved in as little as needed
     int x1 = g_chsBoxX + (int)g_chsBoxW - (int)w, y1 = g_chsBoxY + (int)g_chsBoxH - (int)h;
     if (x > x1)
@@ -524,6 +695,69 @@ int chsPicture(const unsigned char *bgra, unsigned w, unsigned h, int x, int y) 
       y = y1;
     if (y < g_chsBoxY)
       y = g_chsBoxY;
+  }
+  const unsigned char *pix = bgra;
+  static unsigned roundN;
+  static bool roundOn, boxOn;
+  static int boxRight, boxTop, boxLeft;
+  if ((roundN++ & 15) == 0) {
+    roundOn = switchOn("hud_map_round");
+    boxOn = speedBox(boxRight, boxTop, boxLeft);
+  }
+  // the speed box in the picture's columns / rows: [0, bx) x [by, h); none if it misses the picture or leaves no map above or right of it
+  int bx = boxRight - x, by = boxTop - y;
+  bool box = g_chsF54 && g_chsExt && boxOn && bx > 0 && bx < (int)w - 16 && by > 16 && by < (int)h;
+  // the left margin (F54 Full HUD): the map drawn from column ml, columns [0, ml) black
+  unsigned ml = g_chsF54 && g_chsExt && boxOn && boxLeft > 0 && (unsigned)boxLeft + 64 <= w ? (unsigned)boxLeft : 0;
+  static bool boxLogged;
+  if ((box || ml) && !boxLogged) {
+    boxLogged = true;
+    chsLog("hud video: Full HUD on the F54: black box under the speed digits, to HUD x ", boxRight, "");
+    chsLog("  from HUD y ", boxTop, "");
+    chsLog("  the map from picture column ", (int)ml, "");
+  }
+  if ((roundOn || box || ml) && w >= 16 && h >= 16 && w * h * 4 <= sizeof g_roundBuf) {
+    // A copy: the decoder's picture is its reference for the next one, so it is never written to.
+    if (!ml)
+      memcpy(g_roundBuf, bgra, w * h * 4);
+    else
+      for (unsigned j = 0; j < h; j++) {  // each row moved ml columns right (its last ml dropped), the first ml opaque black
+        unsigned char *q = g_roundBuf + j * w * 4;
+        memcpy(q + ml * 4, bgra + j * w * 4, (w - ml) * 4);
+        for (unsigned i = 0; i < ml; i++)
+          q[i * 4] = q[i * 4 + 1] = q[i * 4 + 2] = 0, q[i * 4 + 3] = 0xff;
+      }
+    if (box)
+      for (unsigned j = (unsigned)by; j < h; j++)
+        for (unsigned i = 0; i < (unsigned)bx; i++) {
+          unsigned char *q = g_roundBuf + (j * w + i) * 4;
+          q[0] = q[1] = q[2] = 0, q[3] = 0xff;  // opaque black (a HUD shows black as no light)
+        }
+    if (roundOn) {
+      // "Round map corners": the corners go transparent. Radius a fifth of the shorter side; pixel centres outside the circle.
+      // The four corners of the map (its left ones at the margin's column ml) and, with the speed box, its two new outer ones: the
+      // left edge's end above the box (rows by - r .. by) and the bottom edge's start right of it (columns bx .. bx + r), each only
+      // if the map there is r long.
+      unsigned r = (w < h ? w : h) / 5;
+      unsigned cbx = (unsigned)bx > ml ? (unsigned)bx : ml;  // where the map's bottom edge starts
+      bool cA = box && (unsigned)by >= 2 * r, cB = box && cbx + 2 * r <= w;
+      for (unsigned j = 0; j < r; j++)
+        for (unsigned i = 0; i < r; i++) {
+          long dx = 2 * (long)(r - i) - 1, dy = 2 * (long)(r - j) - 1;
+          if (dx * dx + dy * dy <= 4 * (long)r * (long)r)
+            continue;
+          memset(g_roundBuf + (j * w + ml + i) * 4, 0, 4);
+          memset(g_roundBuf + (j * w + (w - 1 - i)) * 4, 0, 4);
+          if (!box)
+            memset(g_roundBuf + ((h - 1 - j) * w + ml + i) * 4, 0, 4);  // under the box: black already
+          memset(g_roundBuf + ((h - 1 - j) * w + (w - 1 - i)) * 4, 0, 4);
+          if (cA)
+            memset(g_roundBuf + (((unsigned)by - 1 - j) * w + ml + i) * 4, 0, 4);
+          if (cB)
+            memset(g_roundBuf + ((h - 1 - j) * w + cbx + i) * 4, 0, 4);
+        }
+    }
+    pix = g_roundBuf;
   }
   struct chs_bitmap b;
   memset(&b, 0, sizeof b);
@@ -576,25 +810,42 @@ pip::HudVideo<pip::UnitApi> g_hud;
 
 __attribute__((constructor)) void cpPip() {
 #ifdef CPPIP_CHS
-  // Tester options > Size probe / Sample video (cptest.h): CPM_TEST=size|video, started by the menu plugin
+  // Tester options > Size probe / Sample video (cptest.h): CPM_TEST=size|video, started by the menu plugin; CPM_TEST=full (the Full
+  // HUD picture) and CPM_TEST=caps (the cluster family), started by the installer app over SSH, which reads the FULLHUD / CAPS line
+  // on standard output
   if (const char *t = getenv("CPM_TEST")) {
+    const bool full = t[0] == 'f', capsOnly = t[0] == 'c';
     pip::g_log = logLine;
     memset(&g_api, 0, sizeof g_api);
-    if (!g_api.load())
+    if (!g_api.load()) {
+      if (full)
+        cpt::Out().s("FULLHUD none the system libraries were not found").say();
+      if (capsOnly)
+        cpt::Out().s("CAPS family=none source=none waited_ms=0").say();
       _exit(0);
+    }
+    if (capsOnly) {  // draws nothing, claims nothing: no run file, and it may run beside a test or a CarPlay session
+      cpt::caps(&g_api);
+      _exit(0);
+    }
     pip::HvConfig hc;
     hc.defaults();
     char s[64];
     switchText("hud_video", s, sizeof s);
     hc.parse(s);
     if (cpt::runUntil() > (unsigned)(g_api.now_us() >> 20)) {
-      logLine("test: another size probe or sample video is still running");
+      logLine("test: another size probe, sample video or full HUD picture is still running");
+      if (full)
+        cpt::Out().s("FULLHUD none another test is running").say();
       _exit(0);
     }
-    cpt::runWrite((unsigned)(g_api.now_us() >> 20) + (t[0] == 's' ? 43u : 24u));  // size: 13 steps of 2 s and the set-up; video 15 s
+    // size: 13 steps of 2 s and the set-up; video 15 s; full HUD 20 s and up to 9 s of set-up (the service may start first)
+    cpt::runWrite((unsigned)(g_api.now_us() >> 20) + (t[0] == 's' ? 43u : full ? 32u : 24u));
     cpt::Test<pip::UnitApi> tt;
     tt.api = &g_api;
-    if (tt.open(hc.display == 1 ? CHS_DISPLAY_CLUSTER : CHS_DISPLAY_HUD)) {
+    if (full)
+      tt.full();  // always the HUD, whatever hud_video's display
+    else if (tt.open(hc.display == 1 ? CHS_DISPLAY_CLUSTER : CHS_DISPLAY_HUD)) {
       if (t[0] == 's')
         tt.size();
       else
@@ -639,7 +890,19 @@ __attribute__((constructor)) void cpPip() {
     char s[64];
     switchText("hud_video", s, sizeof s);
     hc.parse(s);
-    hc.hw = switchOn("hud_video_hw");
+    {
+      // The decoder: the unit's hardware (pipdecoder.h, NBT-AAD's hardware session, as Klepic95's G-series build runs it) by default
+      // where the map goes to an Ethernet cluster's picture-in-picture (display 1, the installer's cluster choice kombi or both);
+      // OpenH264 for the MOST clusters and HUDs, or with them too when `hud_video_hw` is on. Test switch `hud_video_sw`: OpenH264 on
+      // the Ethernet cluster as well (A / B). A hardware path that fails closes and OpenH264 goes on, as before.
+      char cl[16];
+      switchText("cluster", cl, sizeof cl);
+      bool eth = hc.display == 1 && ((cl[0] == 'k' && cl[1] == 'o') || (cl[0] == 'b' && cl[1] == 'o'));
+      hc.hw = switchOn("hud_video_hw") || (eth && !switchOn("hud_video_sw"));
+      if (eth)
+        logLine(hc.hw ? "hud video: Ethernet cluster: the hardware decoder by default"
+                      : "hud video: Ethernet cluster, hud_video_sw on: the software decoder");
+    }
     if (switchOn("hud_video_black")) {  // "[max] [tol]", default 80 14: the dark grey ground to black (the HUD shows black as nothing)
       char b[32];
       switchText("hud_video_black", b, sizeof b);
@@ -678,7 +941,7 @@ __attribute__((constructor)) void cpPip() {
     hc.bench = switchOn("hud_video_bench");
     if (hc.bench)
       logLine("hud video: hud_video_bench: the last picture again whenever clusterhud is free; pictures every 10 s in this log");
-    logLine(hc.hw ? "hud video: hud_video_hw on: the hardware decoder (a second renderer context), OpenH264 if it fails"
+    logLine(hc.hw ? "hud video: the hardware decoder (a second renderer context), OpenH264 if it fails"
                   : "hud video: the software decoder (OpenH264)");
 #ifdef CPPIP_CHS
     g_chsDisplay = hc.display == 1 ? CHS_DISPLAY_CLUSTER : CHS_DISPLAY_HUD;
@@ -693,6 +956,7 @@ __attribute__((constructor)) void cpPip() {
     if (hc.sender == 1)
       logLine("hud video: sender 1 (clusterhud) asked for, but this build has no clusterhud client: the test channel instead");
 #endif
+    versionsLog("hud video: ");
     char m[96];
     unsigned k = 0;
     const char *head = "hud video: started, picture ";

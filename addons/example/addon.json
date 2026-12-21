@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "name": "example",
+  "version": "1.0.0",
+  "abi": 1,
+  "kind": "process",
+  "title": "Example addon",
+  "min_release": "2.0.0-beta.17",
+  "license": "MIT",
+  "start": "flag",
+  "flag": 3,
+  "max_restarts": 2
+}

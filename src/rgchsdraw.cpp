@@ -23,6 +23,7 @@ void *memcpy(void *, const void *, __SIZE_TYPE__);
 void *memset(void *, int, __SIZE_TYPE__);
 }
 #include "hudshapes.h"
+#include "textfit.h"
 #include "rgchsdraw.h"
 
 namespace {
@@ -273,6 +274,9 @@ bool build(const rgd_pic *p, const rgd_look *l, const struct chs_area_info *ai, 
 
 }  // namespace
 
+extern "C" void rgchs_fit_road(const char *in, char *out, unsigned cap, unsigned width) {
+  textfit::fitRoad(in, out, cap, width);
+}
 extern "C" unsigned rgd_picture(const rgd_pic *p, const rgd_look *l, const struct chs_area_info *ai, chs_drawing *out) {
   unsigned res = 0;
   out->n_poly = 0;

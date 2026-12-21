@@ -43,6 +43,7 @@ int clock_gettime(int, struct hud_timespec *);
 }
 #include "hudhandles.h"
 #include "c05code.h"
+#include "textfit.h"
 
 // the switch files (the tests point this at a folder of their own)
 #ifndef HUD_SWITCHES
@@ -136,8 +137,15 @@ void readTextEnc();
 void textRefused(u32 now);      // a SetText refused (setText's coding fallback, 1.3.9)
 void textSeen(u16 h, u32 now);  // the HUD answered the BMW navigation's SetText on handle h (1.5.0, issue #28: learnTexts)
 volatile u32 g_textNo;          // our SetText refused on the terminal drawn on (1.5.0: learnTexts takes the navigation's after 2)
-bool g_streetDesc = true;       // 1.3.11: the street line falls back to the maneuver description (switch hud_street "road": off)
-void readBox2();                // hud_box_2 (1.3.9)
+// 1.5.4: the BMW navigation's own KOMBITextareaSetFormat (0x211) on the 6WB's street handle, noted from its call on the terminal
+// drawn on (fmtSeen), kept in hud_street_format_seen, and sent before our street texts (setText); not the cause of #73 / #81 (1.5.5)
+void fmtSeen(u16 h, const u8 *six);
+volatile u8 g_navFmt[6];
+volatile bool g_navFmtOn;    // a format is known: noted in this session or read from hud_street_format_seen
+volatile bool g_navFmtSave;  // noted in this session and not yet kept
+volatile u32 g_fmtRefused;   // our 0x211 refused on the terminal drawn on
+bool g_streetDesc = true;    // 1.3.11: the street line falls back to the maneuver description (switch hud_street "road": off)
+void readBox2();             // hud_box_2 (1.3.9)
 bool wordIs(const char *b, const char *w);  // a word at the start of a switch file
 void mirrorAnswer(u16 h, u16 w, u16 ht);    // an ImageGetSize answer from the terminal the copies go to (1.3.9)
 // the layout probe (detectLayout): ImageGetSize answered for handle 5 (the 6WA picture) / 0x1F (the 6WB plane); the BMW navigation
@@ -527,6 +535,12 @@ void onData(void *, void *is) {
       g_textNo++;
       textRefused(nowMs());
     }
+    if (dst == g_self && src != g_self && inst == g_inst && fkt == 0x211) {
+      if (op == 0xF || op == 9)
+        g_fmtRefused++;
+      if (g_log)
+        g_log(op == kOpResultAck ? "CarPlayMenu: HUD: text format (0x211) taken" : "CarPlayMenu: HUD: text format (0x211) refused");
+    }
     if (dst == g_self && src != g_self && inst == g_inst && (fkt == 0x21D || fkt == 0x220 || fkt == 0x20E)) {
       if (op == kOpResultAck)
         g_picTaken++;
@@ -556,6 +570,9 @@ void onData(void *, void *is) {
         }
       }
     }
+    // the BMW navigation's text format on the street handle (1.5.4): a 0x211 request of another client, [handle u16][six u8]
+    if (op <= 8 && src != g_self && normal && inst == g_inst && fkt == 0x211 && dn == 8 && !isOurs(fkt, dd, dn))
+      fmtSeen((u16)(dd[0] << 8 | dd[1]), dd + 2);
     // the HUD's answers to the navigation's texts on the terminal drawn on (1.5.0, issue #28): which handles its texts are on
     if (op == kOpResultAck && src != g_self && dst != g_self && normal && inst == g_inst && fkt == 0x210 && dn >= 2)
       textSeen((u16)(dd[0] << 8 | dd[1]), nowMs());
@@ -626,6 +643,7 @@ enum {
   kSetVisibility = 0x204,
   kSwitchVisibility = 0x20E,
   kSetText = 0x210,
+  kTextFormat = 0x211,  // KOMBITextareaSetFormat
   kSetLineWidth = 0x219,
   kSetFillColor = 0x21B,
   kAddPolygon = 0x21D,
@@ -660,6 +678,24 @@ u32 g_nHide;
 // metres fallback writes it; with hud_comma it goes as it is. Commas in the street stay spaces.
 bool g_comma;
 u32 g_drawTx;  // hud_tx: the drawing calls' DSI transmission type (0 or 4; see call())
+// The 6WB's street line (1.5.4 issue #73, 1.5.5 issue #81). With the NBT instance set (street 0x1A) the field is eight text widgets
+// in the cluster's graphics unit: one full width (cluster 303 px, centred; HUD 250 px, left-aligned) and seven that leave room on the
+// left for a road icon in the slots 0x18 / 0x19 (Road_Icon_11_1 / _2). The last of the seven (cluster: 209 px from x 94) is
+// right-aligned, so a long name lost its beginning there ("aalsesteenweg" for "Paalsesteenweg", #73; 11 or 12 letters, #81). The
+// slots alone choose the widget: showing one (or a picture completed in a shown one) picks the first widget that clears that width,
+// hiding one (or RemoveAll on a shown one) picks the full width, and every SetText goes into the widget picked last. 0x211 and C03 are
+// not handled there (graphics-unit firmware 004.000.002 and 007.003.005, run in HMIEmu). drawManeuver hides both slots before the
+// street (1.5.5). The street is still fitted by its width (textfit.h, as the KOMBI's: USPS short forms, trailing words, then a cut),
+// in 1/1000 em of Helvetica's advances: in the narrow widget "aalsesteenweg" (6670) showed whole and "Paalsesteenweg" (7337) did not
+// (1.5.4's 6800); the full width is 303 / 209 of it. The cluster's own font is not Helvetica, so 9800 is an estimate, unverified in a
+// car; the switch hud_street_width, a number in the same unit, sets another.
+const u32 kStreetW = 9800;
+u32 g_streetW = kStreetW;
+// hud_street_format (test switch, 1.5.4): the six bytes of KOMBITextareaSetFormat (0x211) sent before the 6WB's street text: offset, background
+// colour, text colour, font, alignment, word wrap (the names are the BMW navigation's own trace line; the values it sends are not known)
+u8 g_streetFmt[6];
+bool g_streetFmtOn;
+u32 g_fmtSaid;  // setText: which format was announced in the log (1 the switch, 2 the navigation's)
 // hud_colour_day: the effect colour while the HMI's CarPlay night mode says day (g_night 0). The F54's palette differs by day: its
 // colour 5, orange at night, is green by day (car-reported 2026-11-18); which index is orange by day is not measured yet
 // (hud_probe.sh colours in daylight). Without the file the effect colour is the same day and night.
@@ -973,6 +1009,41 @@ void chooseBox() {
   g_drawTx = readSwitch("hud_tx", &tx, 0) && tx == 4 ? 4 : 0;
   if (g_drawTx && g_log)
     g_log("CarPlayMenu: HUD: drawing calls with transmission type 4 (switch hud_tx)");
+  {
+    u32 sw = 0;
+    g_streetW = readNums("hud_street_width", &sw, 1) == 1 && sw >= 2000 && sw <= 40000 ? sw : kStreetW;
+    if (g_streetW != kStreetW)
+      logf1("CarPlayMenu: HUD: 6WB street line fitted to %u (switch hud_street_width)", g_streetW);
+  }
+  {
+    u32 fv[6];
+    g_streetFmtOn = readNums("hud_street_format", fv, 6) == 6;
+    for (u32 i = 0; i < 6 && g_streetFmtOn; i++)
+      g_streetFmt[i] = (u8)fv[i];
+    if (g_streetFmtOn && g_log) {
+      char m[160];
+      snprintf(m, sizeof m,
+               "CarPlayMenu: HUD: 6WB street text format %u %u %u %u %u %u sent before each street (switch hud_street_format; no "
+               "width fitting)",
+               fv[0], fv[1], fv[2], fv[3], fv[4], fv[5]);
+      g_log(m);
+    }
+  }
+  {  // 1.5.4: the BMW navigation's own text format of an earlier session (fmtSeen keeps it)
+    u32 nv[6];
+    if (readNums("hud_street_format_seen", nv, 6) == 6) {
+      for (u32 i = 0; i < 6; i++)
+        g_navFmt[i] = (u8)nv[i];
+      g_navFmtOn = true;
+      if (g_log) {
+        char m[160];
+        snprintf(m, sizeof m,
+                 "CarPlayMenu: HUD: 6WB street text format %u %u %u %u %u %u kept from the BMW navigation (hud_street_format_seen)",
+                 nv[0], nv[1], nv[2], nv[3], nv[4], nv[5]);
+        g_log(m);
+      }
+    }
+  }
   g_comma = readSwitch("hud_comma", 0, 0);
   if (g_comma && g_log)
     g_log("CarPlayMenu: HUD: the distance's decimal comma sent as it is (switch hud_comma)");
@@ -1395,6 +1466,35 @@ bool setText(u16 h, const char *s) {
   // coding hud_text_enc / the fallback gives (1.3.9, issue #26)
   u32 cp[32], k = 0;
   bool latin = true;
+  char fit[128];
+  if (g_6wb && h == hStreet) {
+    // a text format first (0x211), the street as it comes: the tester's (hud_street_format), else one noted from the BMW navigation
+    // (1.5.4), unless the cluster refused ours twice. Not the cause of #73 / #81 (the road-icon slots are, drawManeuver): kept for
+    // tries, the field's graphics unit does not handle 0x211
+    const volatile u8 *fm = g_streetFmtOn ? g_streetFmt : g_navFmtOn && g_fmtRefused < 2 ? g_navFmt : 0;
+    if (fm) {
+      u8 f[8];
+      be16(f, h);
+      for (u32 i = 0; i < 6; i++)
+        f[2 + i] = fm[i];
+      if (g_fmtSaid != (g_streetFmtOn ? 1 : 2)) {
+        g_fmtSaid = g_streetFmtOn ? 1 : 2;
+        if (g_streetFmtOn)
+          ;  // logged when the switch was read
+        else if (g_log) {
+          char m[160];
+          snprintf(m, sizeof m,
+                   "CarPlayMenu: HUD: 6WB street text format %u %u %u %u %u %u (the BMW navigation's) sent before each street",
+                   (u32)fm[0], (u32)fm[1], (u32)fm[2], (u32)fm[3], (u32)fm[4], (u32)fm[5]);
+          g_log(m);
+        }
+      }
+      call(kTextFormat, f, 8);
+    } else {  // fitted to the 6WB's full-width street field by width (1.5.4, kStreetW 1.5.5)
+      textfit::fitRoad(s, fit, sizeof fit, g_streetW);
+      s = fit;
+    }
+  }
   const u8 *q = (const u8 *)s;
   while (*q && k < 32) {
     u32 c = *q++, more = 0;
@@ -1837,8 +1937,9 @@ void drawPicture(u16 buf, const Guide &g, u32 level, bool high) {
     applyFill(s, level);
   addLanes(s, g.lanes, g.nl, g.side == 1);  // the iPhone's lanes under the arrow, while it shows them
   callH(kRemoveAll, buf);
-  callHB(kSetLineWidth, buf, g_6wb && g_outline ? 6 : 0);  // 6WB hud_outline: the outlines (polygon); JayJay: 6 looks right, 0x16 far too thick
-  callHB(kSetFillColor, buf, kFill);          // as the BMW navigation does
+  callHB(kSetLineWidth, buf,
+         g_6wb && g_outline ? 6 : 0);  // 6WB hud_outline: the outlines (polygon); JayJay: 6 looks right, 0x16 far too thick
+  callHB(kSetFillColor, buf, kFill);   // as the BMW navigation does
   u32 tone = 0;
   if (g_concave) {  // whole polygons (always, unless the test switch hud_convex)
     mergePieces(s, g_polys);
@@ -1869,7 +1970,8 @@ void showBuf(u16 old, u16 now) {
     callHB(kSetVisibility, old, 0);
   }
 }
-u32 g_firstMs;  // the session's first picture, for one summary line 3 s later (worker)
+bool g_iconsSaid;  // the 6WB road icons' hide logged (1.5.5)
+u32 g_firstMs;     // the session's first picture, for one summary line 3 s later (worker)
 bool g_firstDone;
 // The compact HUD's native bars overlay the speed when no navigation set-up supplies their handles (PR #13).
 bool compactNativeBars() {
@@ -1885,6 +1987,18 @@ void drawManeuver(const Guide &g, const char *dn, const char *du, u32 level = 0)
   if (!g_firstDone && !g_firstMs) {
     u32 t = nowMs();
     g_firstMs = t ? t : 1;
+  }
+  if (g_6wb && hStreet == 0x1a) {
+    // 1.5.5 (#73, #81): both road-icon slots hidden before the street text, so it goes into the full-width widget (kStreetW above);
+    // with a slot shown the text lands in a narrower one, the narrowest right-aligned. Every maneuver: the state is the cluster's
+    // and stays over a head-unit restart, and the BMW navigation shows its road icons there.
+    callHB(kSetVisibility, 0x18, 0);
+    callHB(kSetVisibility, 0x19, 0);
+    if (!g_iconsSaid) {
+      g_iconsSaid = true;
+      if (g_log)
+        g_log("CarPlayMenu: HUD: 6WB road icons 0x18 / 0x19 hidden: the street goes into the full-width field");
+    }
   }
   if (g_fresh) {
     callHB(kSetVisibility, hStreet, 1);
@@ -2301,6 +2415,50 @@ bool learnTexts() {
       hStreet, hDist, hUnit);
   return true;
 }
+// ---- the BMW navigation's text format on the 6WB's street handle (1.5.4, issues #73 / #81) ----------------------------------------
+// 1.5.4 took a text format the navigation leaves on the field for the cause of #73 / #81 (a right-aligned field that cut a long name
+// off at its left edge; the whole name, left-aligned, after the navigation's HUD setting was switched off and on). It is not: the
+// road-icon slots choose the field's widget (kStreetW, drawManeuver; 1.5.5), and the graphics unit does not handle 0x211. Kept for
+// tries: the navigation's own 0x211 on the street handle is noted (fmtSeen, from the receive path), kept in hud_street_format_seen
+// for the next sessions, and sent before every street text of ours (setText); the cluster's refusal twice puts the width fitting back.
+void fmtSeen(u16 h, const u8 *six) {
+  if (!g_6wb || h != hStreet)
+    return;
+  bool same = g_navFmtOn;
+  for (u32 i = 0; i < 6 && same; i++)
+    same = g_navFmt[i] == six[i];
+  if (same)
+    return;
+  for (u32 i = 0; i < 6; i++)
+    g_navFmt[i] = six[i];
+  g_navFmtOn = true;
+  g_navFmtSave = true;
+  g_fmtRefused = 0;
+  g_fmtSaid = 0;
+  if (g_log) {
+    char m[160];
+    snprintf(m, sizeof m,
+             "CarPlayMenu: HUD: the BMW navigation set the street's text format %u %u %u %u %u %u (kept in hud_street_format_seen)",
+             (u32)six[0], (u32)six[1], (u32)six[2], (u32)six[3], (u32)six[4], (u32)six[5]);
+    g_log(m);
+  }
+}
+// true = a new format was noted (the worker keeps it and draws again)
+bool fmtKeep() {
+  if (!g_navFmtSave)
+    return false;
+  g_navFmtSave = false;
+  char t[40];
+  int n = snprintf(t, sizeof t, "%u %u %u %u %u %u\n", (u32)g_navFmt[0], (u32)g_navFmt[1], (u32)g_navFmt[2], (u32)g_navFmt[3],
+                   (u32)g_navFmt[4], (u32)g_navFmt[5]);
+  int fd = open(HUD_SWITCHES "hud_street_format_seen", 0x301 /* O_WRONLY | O_CREAT | O_TRUNC */, 0644);
+  if (fd >= 0) {
+    long w = write(fd, t, (unsigned long)n);
+    (void)w;
+    close(fd);
+  }
+  return true;
+}
 bool g_measureDue = true;  // the picture buffer's size is to be asked (at start, and after the handles changed)
 void drawClear();
 // the terminal drawn on gets these handles; what is on show is cleared first (on the old ones) and drawn again on the new ones
@@ -2680,6 +2838,8 @@ void *worker(void *) {
       redrawSoon();
     }
     if (learnTexts())  // the navigation's own text handles (1.5.0, issue #28)
+      redrawSoon();
+    if (fmtKeep() && g_6wb)  // the navigation's own street text format (1.5.4)
       redrawSoon();
     if (g_firstMs && nowMs() - g_firstMs > 3000) {  // the first picture's answers (1.3.2): whether the cluster takes our calls
       g_firstMs = 0;

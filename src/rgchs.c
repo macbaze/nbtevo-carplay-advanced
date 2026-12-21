@@ -26,7 +26,8 @@
      events go to rghook.log.
    * The menu's switches (carplaymenu/, read when the worker starts, i.e. at every CarPlay session as the HUD-only 1.5.x did): hud_fill
      ("<cap metres> <colour>"), hud_blink, hud_colour, hud_colour_day, hud_comma, hud_street, hud_mono, hud_convex, hud_text_enc
-     "roman"; hud_debug (every 5 s) logs every drawing, as debug_log does. The transport switches of hud.h (handles, terminals, boxes,
+     "roman"; hud_mode_cluster / hud_mode_hud "off" (2.0: the menu's mode of that display) leaves that display unclaimed;
+     hud_debug (every 5 s) logs every drawing, as debug_log does. The transport switches of hud.h (handles, terminals, boxes,
      layout, car type, text codings) are the service's business and are not read here.
    * No service: chs_open starts it from $CLUSTERHUD_HOME if it is installed. When chs_poll reports CHS_E_NOSVC for more than 10 s the
      worker stops quietly (the routeguidance file is written as always, so a plugin that draws from it is unaffected).
@@ -200,7 +201,9 @@ struct rgc_look {
   int day;                /* hud_colour_day: the effect colour while the car says day, -1 none */
   int comma, mono, pieces, road_only, roman; /* hud_comma, hud_mono, hud_convex, hud_street "road", hud_text_enc "roman" */
   int outline;            /* hud_outline: every polygon also as an outline, where the area offers CHS_POLY_OUTLINE */
+  unsigned street_w;      /* the 6WB's street line, fitted by width (1.5.4 / 1.5.5): 1/1000 em of Helvetica's advances, 9800 or hud_street_width */
 };
+static int rgc_6wb; /* the service names the unit a BMW 6WB (chs_caps.family "bmw-6wb"): the street is fitted by width */
 
 /* a switch file of the menu's folder ($RGHOOK_CFG in tests; /var may not be linked yet when mm-ipod starts, as rghook.c cfg_switch):
    bytes read, -1 = none */
@@ -286,6 +289,10 @@ static void rgc_read_look(struct rgc_look *L) {
   L->road_only = w[0] == 'r';
   rgc_word("hud_text_enc", w, sizeof w);
   L->roman = w[0] == 'r' && w[1] == 'o';
+  {
+    unsigned sw = 0;
+    L->street_w = rgc_switch("hud_street_width", &sw, 0) && sw >= 2000 && sw <= 40000 ? sw : 9800;
+  }
 }
 
 /* ---------------------------------------------------------------- the texts, as hud.h words them (pure, host-tested) */
@@ -471,6 +478,20 @@ struct rgc_disp {
   unsigned count;      /* drawings sent this session */
 };
 static struct rgc_disp rgc_d[CHS_DISPLAYS];
+/* the menu's mode of each display (2.0: "Cluster >" / "HUD >", hud_mode_cluster / hud_mode_hud): "off" = nothing claimed there.
+   "arrows" claims it; "map" and "guidance" claim it too, so the arbiter can raise the arrow over the map near a turn unless "Keep map
+   near turns" is on (clusterhud's near_off_carplay), as before 2.0. No file: claimed (the menu before 2.0). Read when the worker
+   starts, as the other switches. */
+static uint8_t rgc_off[CHS_DISPLAYS];
+static void rgc_read_modes(void) {
+  static const char *const name[CHS_DISPLAYS] = { "hud_mode_cluster", "hud_mode_hud" };
+  char w[16];
+  int d;
+  for (d = 0; d < CHS_DISPLAYS; d++) {
+    rgc_word(name[d], w, sizeof w);
+    rgc_off[d] = (uint8_t)(w[0] == 'o' && w[1] == 'f' && w[2] == 'f' && !w[3]);
+  }
+}
 static struct chs_drawing rgc_dr; /* about 5 KB: not on the worker's stack */
 
 /* everything a drawing is made of but the area: the picture, the raw texts, the effect colour index */
@@ -557,17 +578,25 @@ static void rgc_marker(int on) {
 /* the claims: GUIDANCE on every display the car has and allows, with the kinds its area offers; again when the caps change */
 static void rgc_claims(const struct chs_caps *caps, unsigned now) {
   int d, n;
+  {
+    static const char k6wb[] = "bmw-6wb"; /* the family, or one of its variants ("bmw-6wb...") */
+    unsigned i = 0;
+    while (k6wb[i] && caps->family[i] == k6wb[i])
+      i++;
+    rgc_6wb = k6wb[i] == 0;
+  }
   for (d = 0; d < CHS_DISPLAYS; d++) {
     struct rgc_disp *D = &rgc_d[d];
     const struct chs_display_caps *dc = &caps->display[d];
     const struct chs_area_caps *ac = &dc->area[CHS_AREA_GUIDANCE];
-    uint8_t want = dc->installed && dc->allowed ? (uint8_t)(ac->installed & (CHS_KIND_GUIDANCE | CHS_KIND_DRAWING)) : 0;
+    uint8_t want = dc->installed && dc->allowed && !rgc_off[d] ? (uint8_t)(ac->installed & (CHS_KIND_GUIDANCE | CHS_KIND_DRAWING)) : 0;
     D->want = want;
     if (D->want_said != want + 1) {
       char b[160];
       D->want_said = (uint8_t)(want + 1);
       snprintf(b, sizeof b, "chs: display %d (%s, family %s): %s", d, d == CHS_DISPLAY_HUD ? "HUD" : "cluster", caps->family,
                !dc->installed ? "not fitted" : !dc->allowed ? "not allowed (coding or a switch)"
+               : rgc_off[d] ? "off in the menu (hud_mode_cluster / hud_mode_hud)"
                : (want & CHS_KIND_DRAWING) ? "takes drawings: CarPlay draws its own pictures there"
                : want ? "draws guidance itself: guidance data only" : "no guidance area");
       rg_log_line(b);
@@ -737,8 +766,17 @@ static void rgc_draw(int d, const struct rgc_look *L, unsigned now) {
   /* the texts the area has, at most its characters (1.5.x: 32) */
   max = ai->text_chars && ai->text_chars < 32 ? ai->text_chars : 32;
   if (ai->text_roles & (1u << CHS_TEXT_ROAD)) {
+    /* 1.5.4 / 1.5.5 (issues #73, #81): a 6WB's street fitted by its width (textfit.h, the KOMBI's: USPS short forms, trailing words,
+       then a cut at the end) to its full-width field; the service hides the road-icon slots that would narrow the field (clusterhud
+       0.5.20). 9800: the full width (303 px) in Helvetica's advances, an estimate (the cluster's font is not Helvetica). */
+    char fit[sizeof rgc_f.road];
+    const char *road = rgc_f.road;
+    if (rgc_6wb) {
+      rgchs_fit_road(rgc_f.road, fit, sizeof fit, L->street_w);
+      road = fit;
+    }
     rgc_dr.text[rgc_dr.n_text].role = CHS_TEXT_ROAD;
-    rgchs_text(rgc_dr.text[rgc_dr.n_text++].text, sizeof rgc_dr.text[0].text, rgc_f.road, 0, max, L->comma, L->roman);
+    rgchs_text(rgc_dr.text[rgc_dr.n_text++].text, sizeof rgc_dr.text[0].text, road, 0, max, L->comma, L->roman);
   }
   if (ai->text_roles & (1u << CHS_TEXT_DISTANCE)) {
     rgc_dr.text[rgc_dr.n_text].role = CHS_TEXT_DISTANCE;
@@ -840,6 +878,7 @@ static void *rgc_worker(void *arg) {
   rg_lower_priority(10);
   memset(rgc_d, 0, sizeof rgc_d);
   rgc_read_look(&L);
+  rgc_read_modes();
   rgc_t0 = rgc_now_ms();
   {
     char b[96];

@@ -125,12 +125,14 @@ if [ -f "$CHS/include/clusterhud.h" ] && [ -f "$CHS/src/client/clusterhud_client
     CHS_O+=($o)
   done
   $CC "${CHSF[@]}" -c src/rgchs.c -o out/chs/rgchs.o
+  # renderer addons (src/rgaddon.c, docs/ADDONS.md): rga_junction(), the loader of a renderer addon
+  $CC "${CHSF[@]}" -c src/rgaddon.c -o out/chs/rgaddon.o
   # CarPlay's own pictures (src/rgchsdraw.cpp: hudshapes.h laid out as a struct chs_drawing): C++ like rghud.cpp, but without EABI
   # helpers of its own (the one set is chs_aeabi.c's) and with its symbols hidden; of clusterhud only the header is used
   $CC "${CF[@]}" -fvisibility=hidden -DRGHOOK_CHS -I$CHS/include -Isrc -c src/rgchsdraw.cpp -o out/chs/rgchsdraw.o
   $CC -target armv7-none-eabi -march=armv7-a -mfloat-abi=soft -ffreestanding -fPIC -Os -mno-unaligned-access -DRGHOOK_CHS \
         -Wno-incompatible-library-redeclaration -Wno-builtin-requires-header -c src/rghook.c -o out/rghook-chs.o
-  "${LD[@]}" -soname librghook.so -o $OUT/librghook-chs.so out/rghook-chs.o out/chs/rgchs.o out/chs/rgchsdraw.o "${CHS_O[@]}" "${LIBS[@]}"
+  "${LD[@]}" -soname librghook.so -o $OUT/librghook-chs.so out/rghook-chs.o out/chs/rgchs.o out/chs/rgaddon.o out/chs/rgchsdraw.o "${CHS_O[@]}" "${LIBS[@]}"
   # the hooks of this directory must not leave an EABI helper undefined (QNX's libc.so.3 has none), and exactly one set is defined
     if [ -n "$OBJDUMP" ] && "$OBJDUMP" -T $OUT/librghook-chs.so > /dev/null 2>&1; then
     if "$OBJDUMP" -T $OUT/librghook-chs.so | grep UND | grep aeabi; then echo "build.sh: librghook-chs.so leaves the EABI helpers above undefined" >&2; exit 1; fi
@@ -139,6 +141,27 @@ if [ -f "$CHS/include/clusterhud.h" ] && [ -f "$CHS/src/client/clusterhud_client
   else
     echo "build.sh: no objdump that reads ARM ELF (set OBJDUMP=): the aeabi check of librghook-chs.so was NOT run" >&2
   fi
+  # the runner of process addons (src/addonrun.cpp, docs/ADDONS.md): CPA_ADDON=<name> LD_PRELOAD=libcpaddon.so /bin/cat, started by the
+  # menu plugin. It has the clusterhud client built in (hidden, with chs_aeabi.c's hidden EABI helpers: the only set in it), which it
+  # hands to the addon through struct cpa_chs.
+  mkdir -p out/chs-addon
+  ADDON_O=()
+  for f in $CHS/src/client/*.c $CHS/src/port/chs_aeabi.c; do
+    o=out/chs-addon/$(basename $f .c).o
+    $CC "${CHSF[@]}" -fvisibility=hidden -c $f -o $o
+    ADDON_O+=($o)
+  done
+  $CC "${CF[@]}" -fvisibility=hidden -I$CHS/include -Isrc -c src/addonrun.cpp -o out/chs-addon/addonrun.o
+  "${LD[@]}" -soname libcpaddon.so -o $OUT/libcpaddon.so out/chs-addon/addonrun.o "${ADDON_O[@]}" "${LIBS[@]}"
+  # the example addon (addons/example, the template for addon authors): out/addons/example/addon.so, not part of plugin/
+  mkdir -p out/addons/example
+  $CC "${CHSF[@]}" -fvisibility=hidden -c addons/example/addon.c -o out/addons/example/addon.o
+  "${LD[@]}" -soname addon.so -o out/addons/example/addon.so out/addons/example/addon.o "${LIBS[@]}"
+  for f in $OUT/libcpaddon.so out/addons/example/addon.so; do
+    if [ -n "$OBJDUMP" ] && "$OBJDUMP" -T $f | grep UND | grep aeabi; then
+      echo "build.sh: $f leaves the EABI helpers above undefined" >&2; exit 1
+    fi
+  done
 else
   echo "build.sh: no clusterhud checkout at $CHS (set CLUSTERHUD_SRC=): librghook-chs.so is not built; plugin/ keeps the one it has"
 fi
@@ -157,4 +180,6 @@ fi
 [ -s $OUT/libclusterhud-svc.so ] && [ -s $OUT/clusterhud.version ] \
   || { echo "build.sh: plugin/ has no libclusterhud-svc.so / clusterhud.version and there is no clusterhud checkout at $CHS (set CLUSTERHUD_SRC=)" >&2; exit 1; }
 python3 src/texts.py $OUT/CarPlayMenu_ALL_Texts.zip $OUT/CarPlayMenu_ALL_Images.zip
+# the settings an installer app may change by their file (tests/test_settings_json.py keeps it in step with the menu)
+python3 tools/menu_json.py settings -o plugin/settings.json >/dev/null
 ls -l $OUT

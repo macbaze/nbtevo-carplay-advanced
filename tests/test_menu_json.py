@@ -65,7 +65,7 @@ class RoundTrip(unittest.TestCase):
         block = menu_json.texts_block(self.menu, self.texts)
         new = menu_json.TEXTS_RE.sub(lambda m: block, src, count=1)
         self.assertEqual(ast.literal_eval(menu_json.TEXTS_RE.search(new).group(1)), self.texts)
-        self.assertLess(list(ast.literal_eval(block[len('TEXTS = '):])).index(18),   # "HUD settings" before its rows
+        self.assertLess(list(ast.literal_eval(block[len('TEXTS = '):])).index(191),  # "Cluster" before its rows (2.0)
                         list(ast.literal_eval(block[len('TEXTS = '):])).index(35))
 
     def test_notes_from_cpm(self):
@@ -97,7 +97,8 @@ class NewRows(unittest.TestCase):
         self.assertEqual(filled['pages'][0]['rows'][-1]['target'], new_page['id'])
         self.assertEqual(new_page['textModel'], filled['pages'][0]['rows'][-1]['model'])
         self.assertEqual(new_texts[filled['pages'][0]['rows'][-2]['textId']], 'Brand new option')
-        self.assertEqual(new_page['rows'][0]['textId'], 27)      # 'Automatic' already has a text: shared
+        self.assertEqual(texts[new_page['rows'][0]['textId']], 'Automatic')  # 'Automatic' already has a text: shared
+        self.assertIn(new_page['rows'][0]['textId'], texts)
         self.assertEqual(new_texts[new_page['textId']], 'Brand new page')
         # the XML half is right; check_menu then names the missing cpm.cpp handlers, and only those
         block = menu_json.texts_block(filled, new_texts)
