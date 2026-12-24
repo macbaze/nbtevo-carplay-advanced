@@ -4,10 +4,12 @@
 <imageId>.png. Reproducible: the same input gives the same bytes.
 
 Usage: make_db.py <output dir> <icon png>
-The Entry Evo HMI is given ASCII only (as the EntryNav2-Android-Auto project does): no language writes anything but English
-here; LANG_TEXTS is where a language's own wording goes (ASCII, as long as that rule holds).
+The texts are texts.json next to this file: what tools/menu_entrynav2.py made of the NBT Evo menu's texts and the Entry Evo
+menu's own. The Entry Evo HMI is given ASCII only (as the EntryNav2-Android-Auto project does): no language writes anything
+but English here; LANG_TEXTS is where a language's own wording goes (ASCII, as long as that rule holds).
 """
 
+import json
 import struct
 import sys
 import zipfile
@@ -26,31 +28,16 @@ LANGS = {
     "pt": "Portugues",
     "ru": "Russian",
 }
-TEXTS = {
-    1: "CarPlay Advanced Settings",
-    10: "CarPlay directions in the HUD",
-    11: "Fill toward the turn",
-    12: "Blink near the turn",
-    13: "HUD debug log",
-    20: "Applies after a restart of the head unit",
-    21: "Applies when the phone connects for CarPlay",
-    # The rows are cut at the list's edge, not wrapped (LT_List): a text must fit one row of the wide list.
-    14: "Test directions in the cluster and HUD",
-    15: "Pretend directions for 20 s: an arrow, a street, a distance",
-    # 16 / 17: since 2026-12-22 the position goes out on CARPLAY's own timer (the hook sits in the slot CARPLAY's own code
-    # calls once a second); the build of 2026-12-21 sent from the hook's own thread and CARPLAY died with core dumps.
-    16: "Send car positioning data to CarPlay",
-    17: "The car's own position, to the phone once a second",
-    30: " ",  # the preview's (empty) title
-}
+TEXTS = {int(k): v for k, v in json.loads((Path(__file__).with_name("texts.json")).read_text(encoding="utf-8")).items()}
 LANG_TEXTS = {}
 FIXED_DATE = (2026, 12, 18, 0, 0, 0)  # the same date in every archive: reproducible files
 
 
 def add(archive, name, data):
-    """Store one member, compressed, with the fixed date."""
+    """Store one member, compressed, with the fixed date (and made by "Unix", whoever writes: the same bytes on every computer)."""
     info = zipfile.ZipInfo(name, FIXED_DATE)
     info.compress_type = zipfile.ZIP_DEFLATED
+    info.create_system = 3
     archive.writestr(info, data)
 
 

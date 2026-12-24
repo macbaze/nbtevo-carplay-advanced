@@ -1,6 +1,7 @@
 // libCarPlayMenu.so - the "CarPlay Advanced Settings" menu plugin for EntryNav2 / Entry Evo (Linux 3.12, EGLIBC 2.15, ARMv7 hard-float):
 // the Entry Evo half of src/cpm.cpp (the NBT Evo one, whose plugin folder is plugin/). Built by build.sh entrynav2, output in
-// plugin/entrynav2/, installed in /opt/hmi/data/ro/Plugins/CarPlayMenu/ by carplay-advanced-entrynav2.sh.
+// plugin/entrynav2/, installed in /opt/hmi/data/ro/Plugins/CarPlayMenu/ by carplay-advanced-entrynav2.sh (on Windows through
+// carplay-advanced-entrynav2.exe).
 // A native HMI plugin app again (pluginAppInfo read by ManagedPluginApp::init: create at +0x10, destroy at +0x14), but with the
 // Linux framework of this unit: the names of libAppFramework.A.so / libCoreFramework.A.so, as the EntryNav2-Android-Auto project
 // (Jiraiya43, hmiapp/bmw_framework.*) maps them for its PluginApp on this HU:
@@ -11,20 +12,31 @@
 // (the three functions' addresses in the vtable as BMW's constructor left it), so another build of the framework only makes the app
 // decline to start (logged) instead of jumping into the wrong function.
 //
-// Menu (src/entrynav2/menu/CarPlayMenu.xml; checkboxes = raAction + raBoolModel as on NBT Evo; texts in make_db.py):
-//   CarPlay Advanced Settings, a row of the Media menu (where Android Auto's is)
-//     CarPlay directions in the HUD    the hook library's off switch (/opt/app/cisu/carplay-advanced/disabled), inverted: the box is
-//                                      on while the file is absent. Read when CARPLAY starts: applies after a restart of the unit
-//     Fill toward the turn             hud_fill: the maneuver fills with the effect colour over the last 300 m (rgchs.c)
-//     Blink near the turn              hud_blink
-//     HUD debug log                    hud_debug: every drawing in the hook's log
-//     Send car positioning data to CarPlay   gps: the hook sends the car's fix to the phone itself (rgcinemo.c)
-//     Test directions in the cluster and HUD   the hook's own self test: a pretend route for 20 s (below)
-// The three HUD switches are read when the hook's worker starts, i.e. at every CarPlay session: nothing to restart.
-// The files are in the hook's own cfg folder ($RGHOOK_CFG = /opt/app/cisu/carplay-advanced/cfg), where rgc_switch reads them.
+// The menu is GENERATED (tools/menu_entrynav2.py) from the NBT Evo menu (plugin/CarPlayMenu.xml: the labels) and
+// src/entrynav2/menu/entrynav2_menu.json (what the Entry Evo menu takes of it, and its own rows): the page and its sub-pages are
+// src/entrynav2/menu/CarPlayMenu.xml, the texts texts.json (make_db.py writes the database), the ids rhmi_ids.hpp - and the rows
+// this code works by are rows_gen.h:
+//   a checkbox       a file: there = the box is on (it holds `on`); off = the file is removed. `invert`: on while the file is ABSENT
+//   radio buttons    a file that holds the value of the button that is on (0 = removed); the plugin un-checkes the others itself
+//   a sub-page       a button whose action is an hmiAction: XML only, nothing here
+//   a command        "Test directions in the cluster and HUD" (the hook's own self test, below) and "Restart to apply" (sync; reboot -f
+//                    in a child of the HMI's: the one restart that never stops half way on these units)
+// What the files are: CarPlay directions in the HUD = the hook's off switch (CP_HOME/disabled, read when CARPLAY starts); Fill toward
+// the turn, Blink near the turn, Effect colour = the hook's cfg (read when its worker starts: every CarPlay session); Car and HUD
+// type = the family the clusterhud service takes (its prefs/family; with every pick the state file of the family it measured is
+// removed, else Automatic would keep it); Tester options = the service's prefs (most_tx, call_wait, most_mix, log, bmp_noclear,
+// bmp_swap): read when the service starts, i.e. at the next CarPlay connection or after a restart of the head unit. "Send car
+// positioning data to CarPlay" = cfg/gps (the hook sends the car's fix to the phone itself, rgcinemo.c).
 // Log: /dev/shm/carplaymenu.log. Crash guard: /var/local/data/carplaymenu/guard (three HMI starts inside four minutes of boot
 // in a row = the app stays out until the file is gone).
+#ifndef CP_HOME
+#define CP_HOME "/opt/app/cisu/carplay-advanced"  // RGCINEMO_HOME of the hook library (the drop-in)
+#endif
+#ifndef CHS_HOME
+#define CHS_HOME "/opt/app/cisu/clusterhud"  // the clusterhud service's folder
+#endif
 #include "menu/rhmi_ids.hpp"
+#include "menu/rows_gen.h"
 
 inline void *operator new(__SIZE_TYPE__, void *p) { return p; }  // placement new (no C++ runtime is linked)
 
@@ -50,6 +62,8 @@ int setuid(unsigned);
 int chown(const char *, unsigned, unsigned);
 void _exit(int);
 int waitpid(int, int *, int);
+void sync(void);
+int reboot(int);
 extern char **environ;
 }
 #define O_RDONLY 0
@@ -57,6 +71,7 @@ extern char **environ;
 #define O_CREAT 0x40
 #define O_TRUNC 0x200
 #define O_APPEND 0x400
+#define RB_AUTOBOOT 0x01234567  // linux/reboot.h: restart
 
 namespace bmw {
 class IDispatcher;
@@ -107,8 +122,6 @@ public:
 namespace {
 
 const char *const kLog = "/dev/shm/carplaymenu.log";
-#define kHome "/opt/app/cisu/carplay-advanced"  // RGCINEMO_HOME of the hook library (the drop-in); a literal: the files below
-                                                // are made of it
 const char *const kGuardDir = "/var/local/data/carplaymenu";  // data only: /var/local is noexec
 const char *const kGuard = "/var/local/data/carplaymenu/guard";
 const unsigned kGuardStarts = 3;   // starts of the HMI ...
@@ -126,7 +139,7 @@ void logLine(const char *s) {
     n++;
   int fd = open(kLog, O_WRONLY | O_CREAT | O_APPEND, 0644);
   if (fd >= 0) {
-    long w = write(fd, s, n);
+    long w = write(fd, s, (unsigned long)n);
     (void)w;
     w = write(fd, "\n", 1);
     (void)w;
@@ -138,7 +151,16 @@ void logF(const char *fmt, long a) {  // one line: fmt with one number
   snprintf(t, sizeof t, fmt, a);
   logLine(t);
 }
+void logName(const char *name, long a) {  // one line: "menu: <name>: on = <a>" (-1: the file could not be written)
+  char t[240];
+  snprintf(t, sizeof t, "menu: %s: on = %ld", name, a);
+  logLine(t);
+}
 
+// ---- the file logic of the rows --------------------------------------------------------------------------------------------------------------
+// Plain functions over the tables of rows_gen.h; tests/test_entrynav2_menu.py compiles this block on the host against a
+// temporary folder (it uses nothing but open / read / write / close / unlink and logName). "on" here is what the box shows:
+// for a switch with `invert` the file's absence.
 bool flagGet(const char *path) {
   int fd = open(path, O_RDONLY);
   if (fd < 0)
@@ -146,63 +168,133 @@ bool flagGet(const char *path) {
   close(fd);
   return true;
 }
-bool flagSet(const char *path, bool on) {
-  if (!on)
-    return unlink(path) == 0;
+
+// a file with one line of text, made or rewritten; false when it could not be written
+bool fileWrite(const char *path, const char *text) {
   int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
   if (fd < 0)
     return false;
-  long w = write(fd, "1", 1);
-  (void)w;
+  unsigned n = 0;
+  while (text[n])
+    n++;
+  long w = write(fd, text, (unsigned long)n);
   close(fd);
-  return w == 1;
+  return w == (long)n;
 }
 
-// ---- options -----------------------------------------------------------------------------------------------------------------------
-struct Option {
-  const char *file;  // absolute
-  unsigned action, model;
-  bool invert;       // 1: the box is on while the file is ABSENT (an off switch of the hook)
-  const char *name;  // for the log
-};
-Option g_options[] = {
-    {kHome "/disabled", CP_ACT_DIRECTIONS, CP_MODEL_DIRECTIONS, true, "directions in the HUD"},
-    {kHome "/cfg/hud_fill", CP_ACT_FILL, CP_MODEL_FILL, false, "hud_fill"},
-    {kHome "/cfg/hud_blink", CP_ACT_BLINK, CP_MODEL_BLINK, false, "hud_blink"},
-    {kHome "/cfg/hud_debug", CP_ACT_HUD_DEBUG, CP_MODEL_HUD_DEBUG, false, "hud_debug"},
-    {kHome "/cfg/gps", CP_ACT_GPS, CP_MODEL_GPS, false, "gps"},
-};
-const unsigned kOptN = sizeof g_options / sizeof g_options[0];
+// the first word of a file (the value a group's file holds); "" without the file
+void fileWord(const char *path, char *out, unsigned cap) {
+  char b[64];
+  long n;
+  unsigned k = 0;
+  int fd = open(path, O_RDONLY);
+  out[0] = 0;
+  if (fd < 0)
+    return;
+  n = read(fd, b, sizeof b - 1);
+  close(fd);
+  if (n <= 0)
+    return;
+  b[n] = 0;
+  for (long i = 0; b[i] && k + 1 < cap; i++) {
+    char c = b[i];
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+      break;
+    out[k++] = c;
+  }
+  out[k] = 0;
+}
+
+bool strEq(const char *a, const char *b) {
+  while (*a && *a == *b) {
+    a++;
+    b++;
+  }
+  return *a == *b;
+}
+
+bool switchOn(unsigned i) {
+  return flagGet(kSwitches[i].file) != (kSwitches[i].invert != 0);
+}
+
+// the box to on: the file is wanted (made with `on` in it when there is none: one there already is kept as it is, it may hold
+// more than this code writes); to off: the file is removed. For a switch with `invert` the box is on while the file is absent.
+// true when the file is as wanted
+bool switchSet(unsigned i, bool on) {
+  const CpSwitch &s = kSwitches[i];
+  if (on != (s.invert != 0)) {
+    if (flagGet(s.file))
+      return true;
+    return fileWrite(s.file, s.on);
+  }
+  unlink(s.file);
+  return !flagGet(s.file);
+}
+
+// which button of a group is on: the one whose value the file holds; without the file the button without a value ("Automatic"),
+// else the first one (the NBT Evo menu's "Effect colour": its Automatic is the value 5, the hook's default); -1 = a file with
+// another value
+int choiceCurrent(unsigned i) {
+  const CpChoice &c = kChoices[i];
+  char w[64];
+  fileWord(c.file, w, sizeof w);
+  for (unsigned k = 0; k < c.n; k++) {
+    const char *v = kPickValues[c.first + k];
+    if (v == 0 ? w[0] == 0 : (w[0] != 0 && strEq(v, w)))
+      return (int)k;
+  }
+  return w[0] == 0 ? 0 : -1;
+}
+
+// the button k chosen: the file takes its value, or is removed for the button without one; true when the file is as wanted
+bool choiceSet(unsigned i, unsigned k) {
+  const CpChoice &c = kChoices[i];
+  const char *v = kPickValues[c.first + k];
+  bool ok = v != 0 ? fileWrite(c.file, v) : (unlink(c.file), !flagGet(c.file));
+  if (c.family)
+    unlink(CP_FAMILY_STATE);  // what the service kept of the family it measured: with it, Automatic would stay that family
+  return ok;
+}
+// ---- end of the file logic of the rows -------------------------------------------------------------------------------------------------------
 
 bmw::PluginApp *g_app = 0;
 
-bool optionOn(const Option &o) { return flagGet(o.file) != o.invert; }
-
-// The boxes on screen as the files are: after a change, and whenever the menu comes up
-void showOptions(bmw::PluginApp *app) {
-  for (unsigned i = 0; i < kOptN; i++)
-    app->updateModel(g_options[i].model, optionOn(g_options[i]));
+// the boxes and the buttons on screen as the files are: after a change, and whenever a page comes up
+void showAll(bmw::PluginApp *app) {
+  unsigned i, k;
+  for (i = 0; i < CP_SWITCH_N; i++)
+    app->updateModel(kSwitches[i].model, switchOn(i));
+  for (i = 0; i < CP_CHOICE_N; i++) {
+    int cur = choiceCurrent(i);
+    const CpChoice &c = kChoices[i];
+    for (k = 0; k < c.n; k++)
+      app->updateModel(kPickModels[c.first + k], (int)k == cur);
+  }
 }
 
-bool toggle(bmw::PluginApp *app, unsigned i) {
-  const Option &o = g_options[i];
-  bool want = !optionOn(o);
-  bool done = flagSet(o.file, want != o.invert);
-  logF(done ? "menu: option %ld" : "menu: option %ld: the switch file could not be written", (long)i);
-  logF("menu: on = %ld", want ? 1 : 0);
-  showOptions(app);  // what is true now, changed or not
+// a handler learns nothing of the row that was pressed: one function a row, made of its number
+template <unsigned I>
+bool onSwitch(void *self, const bmw::Parcel &) {
+  bool done = switchSet(I, !switchOn(I));
+  logName(kSwitches[I].name, done ? (switchOn(I) ? 1 : 0) : -1);
+  showAll((bmw::PluginApp *)self);  // what is true now, changed or not
   return true;
 }
-bool onDirections(void *self, const bmw::Parcel &) { return toggle((bmw::PluginApp *)self, 0); }
-bool onFill(void *self, const bmw::Parcel &) { return toggle((bmw::PluginApp *)self, 1); }
-bool onBlink(void *self, const bmw::Parcel &) { return toggle((bmw::PluginApp *)self, 2); }
-bool onHudDebug(void *self, const bmw::Parcel &) { return toggle((bmw::PluginApp *)self, 3); }
-bool onGps(void *self, const bmw::Parcel &) { return toggle((bmw::PluginApp *)self, 4); }
-bool (*const kStubs[kOptN])(void *, const bmw::Parcel &) = {&onDirections, &onFill, &onBlink, &onHudDebug, &onGps};
+template <unsigned I, unsigned J>
+bool onPick(void *self, const bmw::Parcel &) {
+  bool done = choiceSet(I, J);
+  logName(kChoices[I].name, done ? (long)J : -1);
+  showAll((bmw::PluginApp *)self);
+  return true;
+}
+bool (*const kSwitchStubs[CP_SWITCH_N])(void *, const bmw::Parcel &) = {CP_SWITCH_STUBS};
+bool (*const kPickStubs[CP_PICK_N])(void *, const bmw::Parcel &) = {CP_PICK_STUBS};
+const unsigned kPageStates[] = CP_PAGE_STATES;
+const unsigned kPageStateN = sizeof kPageStates / sizeof kPageStates[0];
 
-// The menu (state 10) focused: the boxes as the files are
+// any page with rows focused: the boxes and the buttons as the files are (the kits write them too)
 bool onMenuFocus(void *self, const bmw::Parcel &) {
-  showOptions((bmw::PluginApp *)self);
+  showAll((bmw::PluginApp *)self);
   return true;
 }
 
@@ -210,6 +302,21 @@ bool onMenuFocus(void *self, const bmw::Parcel &) {
 bool onEntry(void *self, const bmw::Parcel &) {
   logLine("entry: the row was selected, opening the menu");
   ((bmw::PluginApp *)self)->triggerEvent(CP_EV_OPEN_MENU);
+  return true;
+}
+
+// "Restart to apply": sync, then reboot -f, in a child of the HMI's (the calls are syscalls: nothing of the HMI's is needed
+// after the fork). A plain reboot stopped half way on this head unit (2026-11-22: black screen until the power was cycled);
+// sync; reboot -f is what the kits restart it with.
+bool onRestart(void *, const bmw::Parcel &) {
+  long p = fork();
+  if (p == 0) {
+    setsid();
+    sync();
+    reboot(RB_AUTOBOOT);
+    _exit(99);  // the unit did not restart
+  }
+  logF(p > 0 ? "restart: the head unit restarts now (sync; reboot -f, child %ld)" : "restart: fork failed (%ld): nothing done", p);
   return true;
 }
 
@@ -228,11 +335,11 @@ const char *const kHudTestLog = "/dev/shm/carplaymenu-hudtest.log";
 // the process's whole loader environment is these (the HMI's own LD_* are not passed on: its LD_PRELOAD is liboilmod)
 const char *const kHudTestEnv[] = {
     "RGCINEMO_SELFTEST=1",
-    "RGCINEMO_HOME=" kHome,
+    "RGCINEMO_HOME=" CP_HOME,
     "RGHOOK_LOG=/dev/shm/carplaymenu-hudtest.log",
     "RGHOOK_PPS=/dev/shm/carplaymenu-hudtest-rg",
     "LD_LIBRARY_PATH=/usr/lib:/usr/local/lib:/usr/local/lib/cinemo:/usr/local/lib/cinemo/cinemo",  // as CARPLAY.service has it
-    "LD_PRELOAD=" kHome "/librghook-cinemo.so",
+    "LD_PRELOAD=" CP_HOME "/librghook-cinemo.so",
 };
 const unsigned kHudTestEnvN = sizeof kHudTestEnv / sizeof kHudTestEnv[0];
 const char kHudTestSeconds[] = "20";
@@ -424,23 +531,35 @@ bool appOnInit(bmw::PluginApp *self) {
     bmw::ActionDelegate d;
     d.object = self;
     d.stub = &onHudTest;
-    self->addHandler(CP_ACT_HUD_TEST, d);
-  }
-  for (unsigned i = 0; i < kOptN; i++) {
-    bmw::ActionDelegate d;
-    d.object = self;
-    d.stub = kStubs[i];
-    self->addHandler(g_options[i].action, d);
+    self->addHandler(CP_CMD_TEST, d);
   }
   {
     bmw::ActionDelegate d;
     d.object = self;
+    d.stub = &onRestart;
+    self->addHandler(CP_CMD_RESTART, d);
+  }
+  for (unsigned i = 0; i < CP_SWITCH_N; i++) {
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = kSwitchStubs[i];
+    self->addHandler(kSwitches[i].action, d);
+  }
+  for (unsigned k = 0; k < CP_PICK_N; k++) {
+    bmw::ActionDelegate d;
+    d.object = self;
+    d.stub = kPickStubs[k];
+    self->addHandler(kPickActions[k], d);
+  }
+  for (unsigned i = 0; i < kPageStateN; i++) {
+    bmw::ActionDelegate d;
+    d.object = self;
     d.stub = &onMenuFocus;
-    self->addHandler(CP_MENU_STATE, CP_HANDLER_FOCUS, d);
+    self->addHandler(kPageStates[i], CP_HANDLER_FOCUS, d);
   }
   bool ok = self->onInit();
   logF("onInit: handlers registered, base onInit -> %ld", ok ? 1 : 0);
-  showOptions(self);
+  showAll(self);
   return ok;
 }
 void appOnError(bmw::PluginApp *, unsigned code, const bmw::BasicString<char> &) { logF("onError %ld", (long)code); }

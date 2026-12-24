@@ -1,0 +1,103 @@
+{
+ "format": 1,
+ "comment": "The Entry Evo settings menu: what it takes from the NBT Evo menu (plugin/CarPlayMenu.xml) and what is its own. Read by tools/menu_entrynav2.py, which writes CarPlayMenu.xml, texts.json, rhmi_ids.hpp and rows_gen.h next to this file. A row with nbt in its name names rows of the NBT Evo menu by their ids: their English labels come from there (and the file a switch writes from plugin/settings.json); what the row is on Entry Evo - a checkbox, a radio button, a button - is said here. A row with local in its name is the Entry Evo's own. Not taken from the NBT Evo menu: what has no counterpart on Entry Evo (the map and the native guidance in the cluster and the HUD, their settings; the controller and the touchpad; the player's tester rows; the addons) and Restart CarPlay, which resets a whole head unit here.",
+ "texts": {
+  "2001": " ",
+  "2010": "CarPlay directions in the HUD",
+  "2011": "Applies after a restart of the head unit",
+  "2012": "Send car positioning data to CarPlay",
+  "2013": "The car's own position, once a second",
+  "2014": "Applies when the phone connects for CarPlay",
+  "2015": "Test directions in the cluster and HUD",
+  "2016": "A pretend route, 20 s: an arrow, a street",
+  "2017": "Restarts the head unit: do it while parked",
+  "2020": "Arrow style",
+  "2021": "These apply when the phone connects anew",
+  "2030": "Automatic",
+  "2031": "MINI with head-up display",
+  "2032": "MINI digital cluster",
+  "2033": "BMW 6WA cluster",
+  "2034": "BMW 6WB cluster",
+  "2035": "BMW 6WB, earlier cars",
+  "2036": "Generic MOST"
+ },
+ "root": {
+  "rows": [
+   {"switch_local": "directions"},
+   {"text": 2011},
+   {"sep": true},
+   {"page": "arrow", "button_text": 2020},
+   {"page": "family", "button_nbt": 123},
+   {"page": "tester", "button_nbt": 249},
+   {"sep": true},
+   {"switch_local": "gps"},
+   {"text": 2013},
+   {"sep": true},
+   {"text": 2014},
+   {"sep": true},
+   {"command_local": "test"},
+   {"text": 2016},
+   {"sep": true},
+   {"command_nbt": 25, "as": "restart"},
+   {"text": 2017}
+  ]
+ },
+ "pages": {
+  "arrow": {
+   "title_text": 2020,
+   "rows": [
+    {"switch_nbt": 87},
+    {"switch_nbt": 91},
+    {"label_nbt": 546},
+    {"choice_nbt": {"label": "Effect colour", "rows": [105, 106, 107]}}
+   ]
+  },
+  "family": {
+   "title_nbt_row": 123,
+   "rows": [
+    {"choice_local": "family"},
+    {"text": 2011}
+   ]
+  },
+  "tester": {
+   "title_nbt_page": 223,
+   "rows": [
+    {"page": "mosttx", "button_nbt": 240},
+    {"page": "wait", "button_nbt": 614},
+    {"switch_nbt": 244},
+    {"switch_nbt": 248},
+    {"switch_nbt": 666},
+    {"switch_nbt": 776},
+    {"text": 2021}
+   ]
+  },
+  "mosttx": {
+   "title_nbt_page": 226,
+   "rows": [
+    {"choice_nbt": {"label": "MOST type", "rows": [231, 235, 239, 596]}}
+   ]
+  },
+  "wait": {
+   "title_nbt_page": 612,
+   "rows": [
+    {"choice_nbt": {"label": "Wait time", "rows": [623, 627, 631, 635, 639]}}
+   ]
+  }
+ },
+ "local_switches": {
+  "directions": {"file": "home:disabled", "invert": true, "text": 2010,
+                 "comment": "the hook's off switch: the box is on while the file is absent. Read when CARPLAY starts"},
+  "gps": {"file": "cfg:gps", "text": 2012,
+          "comment": "the hook sends the car's own position to the phone (read when CARPLAY starts)"}
+ },
+ "local_commands": {
+  "test": {"text": 2015,
+           "comment": "the hook's own self test: a pretend route for 20 s through the real output path (cpmentry.cpp)"}
+ },
+ "local_choices": {
+  "family": {"file": "chs:prefs/family", "family": true,
+             "values": [null, "mini-f5x-hud", "mini-digital", "bmw-6wa", "bmw-6wb", "bmw-l6bo", "generic-most"],
+             "texts": [2030, 2031, 2032, 2033, 2034, 2035, 2036],
+             "comment": "the clusterhud service's family for this car's terminals (read when the service starts; with family set every pick removes the state file the service keeps of the family it measured, so Automatic detects again). The families of MOST-attached clusters, src/profile of clusterhud-service"}
+ }
+}

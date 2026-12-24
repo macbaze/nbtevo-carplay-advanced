@@ -327,8 +327,9 @@ install_menu() {
   [ $MENU_OK = 1 ] || return 0
   step "Step 6 - the settings menu in the HMI (optional)"
   say "   $MENU_DIR: $FILES_MENU"
-  say "   The row \"CarPlay Advanced Settings\" in the Media menu, with: CarPlay directions in the HUD (on / off), Fill toward the turn,"
-  say "   Blink near the turn, HUD debug log. The HMI loads the app when it starts. / is made writable only for this folder, then"
+  say "   The row \"CarPlay Advanced Settings\" in the Media menu, with: CarPlay directions in the HUD (on / off); Arrow style (fill,"
+  say "   blink, the effect colour); Car and HUD type; Tester options (the clusterhud service's MOST switches); the car's position"
+  say "   to the phone; a test route. The HMI loads the app when it starts. / is made writable only for this folder, then"
   say "   read-only again. Should the HMI not come up with it three times in a row, the app stays out by itself from then on"
   say "   (remove $MENU_GUARD to let it in again; 'uninstall' always removes the folder)."
   ask "Install the menu?" || { note "no menu (the directions work without it: the same switches are files in $CP_HOME/cfg)"; return 0; }
