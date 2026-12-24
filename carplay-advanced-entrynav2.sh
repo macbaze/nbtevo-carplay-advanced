@@ -88,10 +88,12 @@ step() { printf '\n== %s\n' "$*"; }
 ok() { printf '   ok: %s\n' "$*"; }
 note() { printf '   note: %s\n' "$*"; }
 die() { printf '\nSTOPPED: %s\n' "$*" >&2; cleanup; exit 1; }
-ask() { # ask "<question>": yes only for y / yes. CPA_TEST_ANSWERS (tests only): the answers in order, e.g. "yyn"
+ask() { # ask "<question>": yes only for y / yes. CPA_TEST_ANSWERS: the answers in order, e.g. "yyn" (the tests; and a run that
+        # must not ask, as through carplay-advanced-entrynav2.exe from a script): no question once they are used up. The first
+        # character is taken by the shell itself: the exe's printf has no %.1s
   printf '\n   %s [y/N] ' "$1"
-  if [ -n "${CPA_TEST_ANSWERS:-}" ]; then
-    a=$(printf %.1s "$CPA_TEST_ANSWERS"); CPA_TEST_ANSWERS=${CPA_TEST_ANSWERS#?}; echo "$a"
+  if [ "${CPA_TEST_ANSWERS+set}" = set ]; then
+    a=${CPA_TEST_ANSWERS%"${CPA_TEST_ANSWERS#?}"}; CPA_TEST_ANSWERS=${CPA_TEST_ANSWERS#?}; a=${a:-n}; echo "$a"
   else
     read -r a </dev/tty || a=
   fi
@@ -257,7 +259,10 @@ install_files() {
   say "   $CP_HOME: $FILES_CP, version, cfg/, state/ (crash guard)"
   say "   $CHS_HOME: $FILES_CHS, prefs/ state/ users/ (writable by the carplay user)"
   ask "Write these files?" || die "nothing was installed (the backup stays in BACKUP/${BACKUP_DIR##*/})"
-  ver=$(git -C "$HERE" describe --tags --always 2>/dev/null || echo unknown)
+  # the installed version: what the build wrote next to the files (plugin/entrynav2/version: this repository's describe), else
+  # git's describe of this folder, else "unknown" (the Windows exe has no git: there the file is what counts)
+  ver=$(cat "$PLUGIN/version" 2>/dev/null)
+  [ -n "$ver" ] || ver=$(git -C "$HERE" describe --tags --always 2>/dev/null || echo unknown)
   rsh "set -e
     mkdir -p $CP_HOME/cfg $CP_HOME/state $CHS_HOME/prefs $CHS_HOME/state $CHS_HOME/users
     for f in $FILES_CP; do cp $TMP/\$f $CP_HOME/.\$f.new; done
@@ -357,13 +362,19 @@ dropin_text() {
 Environment="LD_PRELOAD=$CP_HOME/librghook-cinemo.so" "RGCINEMO_HOME=$CP_HOME"
 EOF
 }
+restart_unit() { # sync; reboot -f: the only restart that never stops half way on these units (a plain reboot did, 2026-11-22).
+  # Run in the foreground: everything a session started dies with it on these units (systemd), and the Windows exe closes its
+  # connection the moment the script ends - a restart left to a background process would be killed before it ran. The command
+  # does not return: the connection ends with the unit (the error of that is not an error here).
+  rsh "$1; sync; reboot -f" >/dev/null 2>&1
+}
+
 restart_offer() {
   step "Restart"
   say "   CARPLAY reads the drop-in when it starts, the HMI loads the menu when it starts. A restart of the head unit is the clean way"
   say "   (about a minute)."
   if ask "Restart the head unit now?"; then
-    # reboot -f, after sync: the only restart that never stops half way on these units (a plain reboot did, 2026-11-22)
-    rsh "rm -rf $TMP; sync; (sleep 2; reboot -f) >/dev/null 2>&1 &"; ok "restarting; run '$0 status' once iDrive is back"
+    restart_unit "rm -rf $TMP"; ok "restarting; run '$0 status' once iDrive is back"
   else
     rsh "rm -rf $TMP"; note "not restarted: CarPlay directions start with the next start of the head unit"
   fi
@@ -395,7 +406,7 @@ do_status() {
     echo \"   menu: \$( [ -d $MENU_DIR ] && echo installed || echo no )   switch files in cfg: \$(ls $CP_HOME/cfg 2>/dev/null | tr '\n' ' ')\"
     h=\$(pidof HmiMain3D); echo \"   HmiMain3D: \${h:-not running}\"
     [ -n \"\$h\" ] && { grep -q libCarPlayMenu /proc/\$h/maps && echo '   menu loaded in the HMI: yes' || echo '   menu loaded in the HMI: no'; }
-    echo \"   menu crash guard: \$(tr '\n' ' ' < $MENU_GUARD 2>/dev/null) (seconds since boot of the HMI starts that loaded it)\"
+    echo \"   menu crash guard: \$(tr '\n' ' ' 2>/dev/null < $MENU_GUARD) (seconds since boot of the HMI starts that loaded it)\"
     echo \"   / mounted: \$(awk '\$2==\"/\" {last=\$4} END {print last}' /proc/mounts | cut -d, -f1)\"
     echo \"   cgroup agent: \$( [ -x $AGENT ] && echo present || echo 'MISSING (an ssh session that leaves a process behind fails as a unit; the unit restarts itself 256 s after any failed unit)')\"
     echo \"   failed units: \$(systemctl list-units --state=failed --no-pager --no-legend 2>/dev/null | grep -c .) (a restart clears them)\"
@@ -443,7 +454,7 @@ do_uninstall() {
   rsh "rm -rf $CP_HOME && sync" && ok "$CP_HOME removed"
   if rsh "[ -f $CHS_HOME/$MARK ]"; then rsh "rm -rf $CHS_HOME && sync" && ok "$CHS_HOME removed"; fi
   if ask "Restart the head unit now (CARPLAY still has the library loaded until then)?"; then
-    rsh "sync; (sleep 2; reboot -f) >/dev/null 2>&1 &"; ok "restarting"
+    restart_unit "true"; ok "restarting"
   fi
   say "   backup: BACKUP/${BACKUP_DIR##*/}"
 }

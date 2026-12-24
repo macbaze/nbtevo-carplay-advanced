@@ -3,3 +3,5 @@ __pycache__/
 .DS_Store
 BACKUP/
 .idea/
+# what build.sh entrynav2 writes of the build's own describe: the installer's version line on the unit
+plugin/entrynav2/version

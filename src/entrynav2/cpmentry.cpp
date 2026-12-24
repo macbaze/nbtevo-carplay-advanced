@@ -292,11 +292,15 @@ bool (*const kPickStubs[CP_PICK_N])(void *, const bmw::Parcel &) = {CP_PICK_STUB
 const unsigned kPageStates[] = CP_PAGE_STATES;
 const unsigned kPageStateN = sizeof kPageStates / sizeof kPageStates[0];
 
-// any page with rows focused: the boxes and the buttons as the files are (the kits write them too)
-bool onMenuFocus(void *self, const bmw::Parcel &) {
+// any page with rows focused: the boxes and the buttons as the files are (the kits write them too). The line in the log
+// says which page came up - the only way to see from a computer what was opened
+template <unsigned I>
+bool onPageFocus(void *self, const bmw::Parcel &) {
+  logF("page: focused, state %ld", (long)kPageStates[I]);
   showAll((bmw::PluginApp *)self);
   return true;
 }
+bool (*const kPageStubs[kPageStateN])(void *, const bmw::Parcel &) = {CP_PAGE_STUBS};
 
 // The row in the Media menu: the HMI does not open the app's page by itself, the app asks for it (as Android Auto's does)
 bool onEntry(void *self, const bmw::Parcel &) {
@@ -554,7 +558,7 @@ bool appOnInit(bmw::PluginApp *self) {
   for (unsigned i = 0; i < kPageStateN; i++) {
     bmw::ActionDelegate d;
     d.object = self;
-    d.stub = &onMenuFocus;
+    d.stub = kPageStubs[i];
     self->addHandler(kPageStates[i], CP_HANDLER_FOCUS, d);
   }
   bool ok = self->onInit();

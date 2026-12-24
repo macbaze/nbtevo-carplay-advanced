@@ -16,5 +16,7 @@
 
 // the hmiStates with rows: the menu page and its sub-pages, each with the focus handler that shows the switches
 #define CP_PAGE_STATES {10, 100, 101, 102, 103, 104}
+// one handler a page (a handler learns nothing of the page it was called for): the numbers, in the order of CP_PAGE_STATES
+#define CP_PAGE_STUBS &onPageFocus<0>, &onPageFocus<1>, &onPageFocus<2>, &onPageFocus<3>, &onPageFocus<4>, &onPageFocus<5>
 
 #endif

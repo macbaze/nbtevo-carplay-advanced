@@ -287,6 +287,10 @@ build_entrynav2() {
   echo "$OUT/libCarPlayMenu.so: $(wc -c < "$OUT/libCarPlayMenu.so") bytes, every name it needs is in the unit's libraries"
   cp "$MENU/CarPlayMenu.manifest" "$MENU/CarPlayMenu.xml" "$OUT/"
   python3 "$MENU/make_db.py" "$OUT" src/menu_icon.png
+  # what the installer writes on the unit as the installed version: this repository's describe and the service's version. The
+  # Windows exe has no git to ask (carplay-advanced-entrynav2.sh reads this file first); CPA_VERSION names the describe when
+  # the build runs from a copy without .git (a snapshot made for the build)
+  echo "${CPA_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo unknown)}+chs-$(cat "$OUT/clusterhud.version")" > "$OUT/version"
 }
 
 case $TARGET in
