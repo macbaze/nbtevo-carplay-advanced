@@ -41,6 +41,7 @@ type sshArgs struct {
 	opts    map[string]string
 	master  bool // -N (with -f): only log in
 	control string
+	sock    string // -S: the control path
 	user    string
 	host    string
 	port    string
@@ -57,7 +58,7 @@ func parseSSH(args []string) (*sshArgs, error) {
 			break
 		}
 		switch s {
-		case "-o", "-O", "-p", "-i", "-l":
+		case "-o", "-O", "-p", "-i", "-l", "-S":
 			if i+1 >= len(args) {
 				return nil, fmt.Errorf("%s needs a value", s)
 			}
@@ -78,6 +79,8 @@ func parseSSH(args []string) (*sshArgs, error) {
 				a.ident = append(a.ident, v)
 			case "-l":
 				a.user = v
+			case "-S":
+				a.sock = v // the control path of the multiplexed connection (carplay-advanced-entrynav2.sh's rsh())
 			}
 		default:
 			for _, f := range s[1:] {
@@ -108,6 +111,9 @@ func parseSSH(args []string) (*sshArgs, error) {
 	}
 	if a.user == "" {
 		a.user = "root"
+	}
+	if a.opts["controlpath"] == "" && a.sock != "" {
+		a.opts["controlpath"] = a.sock // -S names the same connection as -o ControlPath= (which wins when both are given)
 	}
 	a.command = strings.Join(args[i+1:], " ")
 	return a, nil

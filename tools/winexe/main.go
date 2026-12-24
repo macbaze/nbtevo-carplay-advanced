@@ -15,10 +15,21 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-const scriptName = "carplay-advanced.sh"
+// The installer script this program runs, next to the exe: carplay-advanced.sh (NBT Evo). The Entry Evo build of the same
+// program, carplay-advanced-entrynav2.exe, is linked with -ldflags "-X main.scriptName=carplay-advanced-entrynav2.sh"
+// (tools/winexe/build.sh): the same interpreter, tools and ssh, its own script. CPA_SCRIPT names any other script.
+var scriptName = "carplay-advanced.sh"
+
+// the program's own name, for its messages (carplay-advanced.exe, carplay-advanced-entrynav2.exe)
+func prog() string {
+	if len(os.Args) > 0 && os.Args[0] != "" {
+		return filepath.Base(os.Args[0])
+	}
+	return "carplay-advanced.exe"
+}
 
 func fatal(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "carplay-advanced: "+format+"\n", a...)
+	fmt.Fprintf(os.Stderr, prog()+": "+format+"\n", a...)
 	pause()
 	os.Exit(1)
 }
@@ -43,8 +54,8 @@ func findScript() string {
 			return t
 		}
 	}
-	fatal("%s not found next to the program (%s). Keep carplay-advanced.exe in the release folder, next to %s and plugin/.",
-		scriptName, strings.Join(tries, ", "), scriptName)
+	fatal("%s not found next to the program (%s). Keep %s in the release folder, next to %s and plugin/.",
+		scriptName, strings.Join(tries, ", "), prog(), scriptName)
 	return ""
 }
 

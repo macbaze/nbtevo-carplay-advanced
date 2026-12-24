@@ -268,3 +268,63 @@ func serverConfig(u *fakeUnit, password string, key ssh.Signer) *ssh.ServerConfi
 }
 
 var _ = io.EOF
+
+// -S names the multiplexed connection, as carplay-advanced-entrynav2.sh's rsh() and cleanup() use it; -o ControlPath= wins
+func TestParseSSHSock(t *testing.T) {
+	a, err := parseSSH([]string{"-S", "/tmp/w/ssh.sock", "-p", "2222", "root@169.254.1.0", "cat > /x"})
+	if err != nil || a.opts["controlpath"] != "/tmp/w/ssh.sock" || a.port != "2222" || a.host != "169.254.1.0" ||
+		a.command != "cat > /x" {
+		t.Fatalf("rsh(): %+v, %v", a, err)
+	}
+	a, err = parseSSH([]string{"-S", "/tmp/w/ssh.sock", "-O", "exit", "x"})
+	if err != nil || a.opts["controlpath"] != "/tmp/w/ssh.sock" || a.control != "exit" || a.host != "x" {
+		t.Fatalf("cleanup(): %+v, %v", a, err)
+	}
+	a, err = parseSSH([]string{"-o", "ControlPath=a", "-S", "b", "x"})
+	if err != nil || a.opts["controlpath"] != "a" {
+		t.Fatalf("-o ControlPath= and -S: %+v, %v", a, err)
+	}
+}
+
+// carplay-advanced-entrynav2.sh (the Entry Evo installer) on a connection: the master login with -o ControlPath=, every
+// command through -S <socket>, the end with -S <socket> -O exit x. The unit's OpenSSH 5.2 is the NBT Evo one's twin.
+func TestSSHLikeTheEntryNav2Script(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the stand-in head unit runs its commands with /bin/sh")
+	}
+	u := startUnit(t, "pw & for tests", newHostKey(t))
+	home := t.TempDir()
+	h, p := hostPort(u.addr)
+	sock := filepath.Join(home, "work", "ssh.sock")
+	ask := map[string]string{"SSH_ASKPASS_REQUIRE": "force", "CPA_ASKPASS_PASSWORD": "pw & for tests"}
+	// connect()
+	r := runSSH(t, home, ask, "", "-o", "ControlMaster=yes", "-o", "ControlPath="+sock, "-o", "ControlPersist=900",
+		"-o", "ConnectTimeout=15", "-o", "HostKeyAlgorithms=+ssh-rsa", "-o", "StrictHostKeyChecking=accept-new", "-p", p,
+		"-fN", "root@"+h)
+	if r.rc != 0 {
+		t.Fatalf("master login: rc %d: %s", r.rc, r.err)
+	}
+	// rsh(): put() reads a file into the unit
+	f := filepath.Join(home, "lib.so")
+	if err := os.WriteFile(f, []byte("a library\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	up := filepath.Join(home, "up", "lib.so")
+	if r := runSSH(t, home, nil, "", "-S", sock, "-p", p, "root@"+h, "mkdir -p "+filepath.Dir(up)+"; cat > "+up+" < "+
+		filepath.ToSlash(f)); r.rc != 0 {
+		t.Fatalf("copy: %d %s", r.rc, r.err)
+	}
+	if b, err := os.ReadFile(up); err != nil || string(b) != "a library\n" {
+		t.Fatalf("the copy on the unit: %v %q", err, b)
+	}
+	if r := runSSH(t, home, nil, "from the computer\n", "-S", sock, "-p", p, "root@"+h, "cat"); r.rc != 0 || r.out != "from the computer\n" {
+		t.Fatalf("stdin: %+v", r)
+	}
+	if n := u.logins.Load(); n != 1 {
+		t.Fatalf("%d logins, want one for the whole run", n)
+	}
+	// cleanup()
+	if r := runSSH(t, home, nil, "", "-S", sock, "-O", "exit", "x"); r.rc != 0 {
+		t.Fatalf("-O exit: %+v", r)
+	}
+}

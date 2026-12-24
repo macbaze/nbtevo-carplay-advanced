@@ -5,9 +5,11 @@ package main
 // instead of being guessed at. Commands that run on the head unit go through ssh and are not handled here.
 
 import (
+	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -50,6 +52,7 @@ func init() {
 		"find": bFind, "mktemp": bMktemp, "date": bDate, "sleep": bSleep, "cp": bCp, "mv": bMv, "rm": bRm, "mkdir": bMkdir,
 		"touch": bTouch, "chmod": bChmod, "head": bHead, "tail": bTail, "dirname": bDirname, "basename": bBasename,
 		"uname": bUname, "id": bId, "env": bEnv, "nc": bNc, "ifconfig": bIfconfig, "sha256sum": bSha256sum, "sh": bSh,
+		"md5sum": bMd5sum, "tar": bTar,
 		"ssh": bSsh,
 	}
 }
@@ -1451,6 +1454,116 @@ func bSha256sum(c *cmdIO, args []string) int {
 		fmt.Fprintf(c.out, "%x  %s\n", h.Sum(nil), f)
 	}
 	return rc
+}
+
+// md5sum, as carplay-advanced-entrynav2.sh calls it (the Entry Evo head unit's busybox has md5sum, not sha256sum): one
+// line a file, the digest and the name with two spaces between, from stdin for "-" or no file
+func bMd5sum(c *cmdIO, args []string) int {
+	if len(args) == 0 {
+		args = []string{"-"}
+	}
+	rc := 0
+	for _, f := range args {
+		r, err := c.open(f)
+		if err != nil {
+			fmt.Fprintln(c.err, "md5sum:", err)
+			rc = 1
+			continue
+		}
+		h := md5.New()
+		io.Copy(h, r)
+		r.Close()
+		fmt.Fprintf(c.out, "%x  %s\n", h.Sum(nil), f)
+	}
+	return rc
+}
+
+// tar -t: what carplay-advanced-entrynav2.sh asks of tar on the computer, the names in a backup the head unit made
+// (tar -tf, tar -tvf for them with what the archive says of each). Extracting is not done here: a backup goes back to the
+// head unit, which unpacks it itself.
+func bTar(c *cmdIO, args []string) int {
+	list, verbose := false, false
+	var file string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "-" {
+			continue
+		}
+		if strings.HasPrefix(a, "-") && len(a) > 1 {
+			for _, f := range a[1:] {
+				switch f {
+				case 't':
+					list = true
+				case 'v':
+					verbose = true
+				case 'f':
+					if i+1 >= len(args) || file != "" {
+						return c.fail("tar", "usage: tar -tf ARCHIVE (the file comes after -f)")
+					}
+					i++
+					file = args[i]
+				default:
+					return c.fail("tar", "option -%c is not supported here (tar lists an archive: tar -tf ARCHIVE)", f)
+				}
+			}
+			continue
+		}
+		return c.fail("tar", "not a switch: %s (tar lists an archive: tar -tf ARCHIVE)", a)
+	}
+	if !list {
+		return c.fail("tar", "only listing is done here: tar -tf ARCHIVE")
+	}
+	if file == "" {
+		file = "-"
+	}
+	r, err := c.open(file)
+	if err != nil {
+		return c.fail("tar", "%v", err)
+	}
+	defer r.Close()
+	tr := tar.NewReader(r)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return 0
+		}
+		if err != nil {
+			return c.fail("tar", "%s: %v", file, err)
+		}
+		if !verbose {
+			fmt.Fprintln(c.out, hdr.Name)
+			continue
+		}
+		fmt.Fprintf(c.out, "%s %s/%s %12d %s %s\n", tarMode(hdr), hdr.Uname, hdr.Gname, hdr.Size,
+			hdr.ModTime.Format("2006-01-02 15:04"), hdr.Name)
+	}
+}
+
+// the type and the permission bits of an archive entry as ls writes them (no link count: the archive's is not a file
+// system's)
+func tarMode(h *tar.Header) string {
+	s := []byte("----------")
+	switch h.Typeflag {
+	case tar.TypeDir:
+		s[0] = 'd'
+	case tar.TypeSymlink:
+		s[0] = 'l'
+	case tar.TypeLink:
+		s[0] = 'h'
+	case tar.TypeChar:
+		s[0] = 'c'
+	case tar.TypeBlock:
+		s[0] = 'b'
+	case tar.TypeFifo:
+		s[0] = 'p'
+	}
+	for i := 0; i < 9; i++ { // r w x, for the user, the group and the others
+		if h.Mode&(int64(1)<<uint(8-i)) == 0 {
+			continue
+		}
+		s[1+i] = []byte("rwx")[i%3]
+	}
+	return string(s)
 }
 
 // sh -n file: the syntax check the script makes of itself (sh, not ksh: the computer has no ksh)

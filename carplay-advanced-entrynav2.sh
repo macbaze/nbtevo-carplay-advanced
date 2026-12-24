@@ -1,14 +1,16 @@
 #!/bin/sh
-# carplay-advanced-entrynav2.sh - CarPlay directions in the HUD for EntryNav2 / Entry Evo head units, installed over SSH from a computer
-# (macOS or Linux), step by step: every step says what it will do and waits for "y" before it changes anything.
+# carplay-advanced-entrynav2.sh - CarPlay directions in the HUD for EntryNav2 / Entry Evo head units, installed over SSH from a computer,
+# step by step: every step says what it will do and waits for "y" before it changes anything. On macOS and Linux in a POSIX shell;
+# on Windows through carplay-advanced-entrynav2.exe, which runs this script with its own tools (tools/winexe).
 #
 #   ./carplay-advanced-entrynav2.sh [--host 169.254.1.0] [--port 22] [--key <file>] [action]
 #
 # actions:  check        read-only: the unit, its Cinemo version, space, the files' loader check (nothing is changed)
-#           install      check, backup, files on /opt/app/cisu, one systemd drop-in for CARPLAY on /, the settings menu in the HMI
-#                        (asked for; a folder on /), restart (default)
-#           status       what is installed, whether CARPLAY has the library loaded and the HMI the menu, the crash guards, the last
-#                        log lines
+#           install      check, backup, files on /opt/app/cisu, systemd's cgroup agent where the unit lacks it (asked for; from
+#                        systemd-cgroups-agent next to this script), one systemd drop-in for CARPLAY on /, the settings menu in
+#                        the HMI (asked for; a folder on /), restart (asked for)
+#           status       what is installed, whether CARPLAY has the library loaded and the HMI the menu, the cgroup agent, the
+#                        crash guards, the last log lines
 #           disable      switch it off without touching /: a "disabled" file on /opt/app/cisu (CARPLAY then runs untouched)
 #           enable       remove that file
 #           reset-guard  leave the crash guards' safe modes (after 3 CARPLAY starts that ended within 60 s; after 3 starts of
@@ -27,9 +29,17 @@
 #   /opt/hmi/data/ro/Plugins/CarPlayMenu/   the settings menu (libCarPlayMenu.so, CarPlayMenu.xml, .manifest, the text and image
 #                                     databases): a plugin app HmiMain3D loads at its start, the row "CarPlay Advanced Settings" in
 #                                     the Media menu. Only when asked for at the install; on the read-only system too.
+#   /lib/systemd/systemd-cgroups-agent   systemd's own file where the firmware's root lacks it (asked for at the install): without
+#                                     it an ssh session can make the head unit restart itself. It stays at 'uninstall'.
 # Backups: before any change, a copy of everything the run may change (our folders, the CARPLAY drop-in folder, the menu folder) and
 # the unit's identity (version, hashes of the CARPLAY unit, program and Cinemo, mounts) goes to BACKUP/<time>-<action>-before/ next to this script (backup.tar + manifest.txt).
 #
+# The cgroup agent of systemd, where the cgroup mount looks for it (its release_agent= option). Both firmware trains lack the file in
+# the root they run: without it a unit whose cgroup is not empty when its main process ends waits 90 s and FAILS - an ssh session's
+# unit too - and ResetManager restarts the whole head unit 256 s after any failed unit. The file is in the unit's own bootloader
+# layer and is not carried here: a copy next to this script as systemd-cgroups-agent is put back by 'install' (asked for).
+# Restarts are "sync; reboot -f": a plain reboot can stop half way on these units (black screen until the power is cycled).
+
 # The root password is asked for by ssh (it is not part of this project). Car parked, ignition on, for the whole run. If the run stops
 # while / is writable, restarting the head unit puts it back to read-only.
 set -u
@@ -52,7 +62,10 @@ MARK=.installed-by-carplay-advanced
 TMP=/tmp/carplay-advanced-entrynav2
 CINEMO=/usr/local/lib/cinemo
 FILES_CP="librghook-cinemo.so"
-FILES_CHS="libclusterhud-svc.so clusterhud.version libchs-tool.so"   # the tool: the menu's "Test picture in the HUD" runs it
+FILES_CHS="libclusterhud-svc.so clusterhud.version libchs-tool.so"   # the tool: the service's test pictures and caps (the kits' hudtest)
+AGENT=/lib/systemd/systemd-cgroups-agent
+AGENT_FILE=$HERE/systemd-cgroups-agent   # a copy of it next to this script (md5 $AGENT_MD5): 'install' puts it back where it is missing
+AGENT_MD5=fe1ab8041d24adade73edcd2c7b5d465
 # the settings menu (a plugin app of the HMI): where the HMI looks for plugin apps on this unit (its -ro folder + /Plugins), as the
 # EntryNav2-Android-Auto project installs its app; new folders only, on the read-only system
 MENU_DIR=/opt/hmi/data/ro/Plugins/CarPlayMenu
@@ -94,7 +107,8 @@ cleanup() {
 trap 'cleanup' EXIT
 trap 'printf "\nInterrupted.\n"; exit 130' INT TERM
 
-usage() { sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { awk 'NR > 1 && /^set -u/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; exit "${1:-0}"; }
+file_md5() { ( md5sum < "$1" 2>/dev/null || md5 -r "$1" ) | awk '{print $1}'; }   # Linux and the unit, macOS (md5)
 while [ $# -gt 0 ]; do
   case "$1" in
     --host) HOST=${2:?}; shift ;;
@@ -121,7 +135,7 @@ connect() {
 rsh() { ssh -S "$SOCK" -p "$PORT" "root@$HOST" "$@"; }
 put() { rsh "cat > '$2'" < "$1"; } # put <local file> <unit path>
 
-root_is_ro() { rsh "awk '\$2==\"/\" {print \$4}' /proc/mounts | grep -q '^ro'"; }
+root_is_ro() { rsh "awk '\$2==\"/\" {last=\$4} END {print last}' /proc/mounts | grep -q '^ro'"; } # / is listed twice (rootfs, then /dev/root): the last line is the one in force
 rw_root() { # / writable, only for the few commands that need it
   rsh "mount -o remount,rw /" || die "/ could not be made writable; nothing on / was changed"
   ok "/ writable"
@@ -171,6 +185,16 @@ changed. Please open an issue with the line above and the firmware stamp."
   others=$(rsh "ls $DROPIN_DIR 2>/dev/null | grep -v '^50-carplay-advanced.conf\$'")
   [ -n "$others" ] && note "other drop-ins for CARPLAY (kept as they are): $others"
   rsh "pidof CARPLAY >/dev/null" && ok "CARPLAY is running" || note "CARPLAY is not running now"
+  agent_state
+}
+
+# systemd's cgroup agent: what keeps an ssh session that leaves a process behind from failing as a unit (see the top of this file)
+agent_state() {
+  if rsh "[ -x $AGENT ]"; then ok "systemd's cgroup agent is in place ($AGENT)"; return 0; fi
+  note "MISSING: $AGENT. Without it an ssh session that leaves a process behind fails as a unit 90 s later, and ResetManager"
+  note "restarts the head unit 256 s after any failed unit. 'install' puts the file back from systemd-cgroups-agent next to this script"
+  [ -f "$AGENT_FILE" ] || note "(there is no systemd-cgroups-agent next to this script yet: nothing could be put back)"
+  return 1
 }
 upload_and_test() {
   local_files
@@ -256,8 +280,33 @@ install_files() {
     || die "a file read back from /opt/app/cisu differs: run 'restore BACKUP/${BACKUP_DIR##*/}'"
   ok "written, read back, in place (version $ver)"
 }
+install_agent() {
+  if rsh "[ -x $AGENT ]"; then ok "systemd's cgroup agent is in place already"; return 0; fi
+  step "Step 4 - systemd's cgroup agent, missing on this unit"
+  if [ ! -f "$AGENT_FILE" ]; then
+    note "nothing done: $AGENT is missing and there is no systemd-cgroups-agent next to this script."
+    note "Without the file an ssh session that leaves a process behind fails as a unit 90 s later, and ResetManager restarts"
+    note "the head unit 256 s after any failed unit. Put a copy of the unit's own file next to this script (md5 $AGENT_MD5)"
+    note "and install again; the rest is not affected."
+    return 0
+  fi
+  [ "$(file_md5 "$AGENT_FILE")" = "$AGENT_MD5" ] \
+    || die "systemd-cgroups-agent next to this script is not the file this script knows (md5 $AGENT_MD5): nothing was changed. Nothing of it was installed"
+  say "   $AGENT, from systemd-cgroups-agent next to this script: the unit's own file, which the root of both firmware trains lacks."
+  say "   / is made writable only for this file, then read-only again. It takes effect at once; a restart is not needed for it."
+  ask "Put it back?" || { note "skipped: $AGENT stays missing"; return 0; }
+  put "$AGENT_FILE" "$TMP/systemd-cgroups-agent"
+  was_ro=0; root_is_ro && was_ro=1
+  [ $was_ro = 1 ] && rw_root
+  rsh "mkdir -p /lib/systemd; cp $TMP/systemd-cgroups-agent $AGENT.new && chmod 755 $AGENT.new && sync && mv -f $AGENT.new $AGENT && sync" \
+    || { ro_root; die "the agent could not be written (the files on /opt/app/cisu stay; 'uninstall' removes them)"; }
+  ro_root
+  rsh "[ \"\$(md5sum < $AGENT)\" = \"\$(md5sum < $TMP/systemd-cgroups-agent)\" ]" || die "the agent read back differs: remove $AGENT by hand"
+  ok "agent in place, read back"
+}
+
 install_dropin() {
-  step "Step 4 - the one change to the read-only system: a drop-in that preloads the library into CARPLAY"
+  step "Step 5 - the one change to the read-only system: a drop-in that preloads the library into CARPLAY"
   say "   $DROPIN:"
   dropin_text | sed 's/^/     /'
   say "   / is made writable only for this file, then read-only again. CARPLAY itself is not changed."
@@ -276,7 +325,7 @@ install_dropin() {
 }
 install_menu() {
   [ $MENU_OK = 1 ] || return 0
-  step "Step 5 - the settings menu in the HMI (optional)"
+  step "Step 6 - the settings menu in the HMI (optional)"
   say "   $MENU_DIR: $FILES_MENU"
   say "   The row \"CarPlay Advanced Settings\" in the Media menu, with: CarPlay directions in the HUD (on / off), Fill toward the turn,"
   say "   Blink near the turn, HUD debug log. The HMI loads the app when it starts. / is made writable only for this folder, then"
@@ -312,7 +361,8 @@ restart_offer() {
   say "   CARPLAY reads the drop-in when it starts, the HMI loads the menu when it starts. A restart of the head unit is the clean way"
   say "   (about a minute)."
   if ask "Restart the head unit now?"; then
-    rsh "rm -rf $TMP; sync; (sleep 2; reboot) >/dev/null 2>&1 &" ; ok "restarting; run '$0 status' once iDrive is back"
+    # reboot -f, after sync: the only restart that never stops half way on these units (a plain reboot did, 2026-11-22)
+    rsh "rm -rf $TMP; sync; (sleep 2; reboot -f) >/dev/null 2>&1 &"; ok "restarting; run '$0 status' once iDrive is back"
   else
     rsh "rm -rf $TMP"; note "not restarted: CarPlay directions start with the next start of the head unit"
   fi
@@ -325,6 +375,7 @@ do_install() {
   ask "Checks passed. Make a backup and install?" || { rsh "rm -rf $TMP"; step "Nothing was changed"; exit 0; }
   backup install
   install_files
+  install_agent
   if install_dropin; then install_menu; restart_offer; else rsh "rm -rf $TMP"; fi
   step "Done"
   say "   backup: BACKUP/${BACKUP_DIR##*/}   switch off without /: $0 disable   remove: $0 uninstall"
@@ -344,7 +395,9 @@ do_status() {
     h=\$(pidof HmiMain3D); echo \"   HmiMain3D: \${h:-not running}\"
     [ -n \"\$h\" ] && { grep -q libCarPlayMenu /proc/\$h/maps && echo '   menu loaded in the HMI: yes' || echo '   menu loaded in the HMI: no'; }
     echo \"   menu crash guard: \$(tr '\n' ' ' < $MENU_GUARD 2>/dev/null) (seconds since boot of the HMI starts that loaded it)\"
-    echo \"   / mounted: \$(awk '\$2==\"/\" {print \$4}' /proc/mounts | cut -d, -f1)\"
+    echo \"   / mounted: \$(awk '\$2==\"/\" {last=\$4} END {print last}' /proc/mounts | cut -d, -f1)\"
+    echo \"   cgroup agent: \$( [ -x $AGENT ] && echo present || echo 'MISSING (an ssh session that leaves a process behind fails as a unit; the unit restarts itself 256 s after any failed unit)')\"
+    echo \"   failed units: \$(systemctl list-units --state=failed --no-pager --no-legend 2>/dev/null | grep -c .) (a restart clears them)\"
     echo '   last log lines (/dev/shm/carplay-advanced-rghook.log):'
     tail -n 12 /dev/shm/carplay-advanced-rghook.log 2>/dev/null | sed 's/^/     /'
     echo '   last menu log lines (/dev/shm/carplaymenu.log):'
@@ -368,7 +421,8 @@ do_uninstall() {
   backup uninstall
   step "Uninstall"
   say "   removes $DROPIN and, if this script installed it, the menu's folder $MENU_DIR (/ writable only for that), then $CP_HOME"
-  say "   and, if this script installed it and no other app marked it, $CHS_HOME"
+  say "   and, if this script installed it and no other app marked it, $CHS_HOME. systemd's cgroup agent ($AGENT) stays: it is the"
+  say "   unit's own file, and without it an ssh session can restart the head unit"
   ask "Uninstall?" || { step "Nothing was changed"; exit 0; }
   if rsh "[ -f $DROPIN ]"; then
     was_ro=0; root_is_ro && was_ro=1
@@ -388,7 +442,7 @@ do_uninstall() {
   rsh "rm -rf $CP_HOME && sync" && ok "$CP_HOME removed"
   if rsh "[ -f $CHS_HOME/$MARK ]"; then rsh "rm -rf $CHS_HOME && sync" && ok "$CHS_HOME removed"; fi
   if ask "Restart the head unit now (CARPLAY still has the library loaded until then)?"; then
-    rsh "sync; (sleep 2; reboot) >/dev/null 2>&1 &"; ok "restarting"
+    rsh "sync; (sleep 2; reboot -f) >/dev/null 2>&1 &"; ok "restarting"
   fi
   say "   backup: BACKUP/${BACKUP_DIR##*/}"
 }

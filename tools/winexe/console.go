@@ -80,6 +80,9 @@ func pause() {
 
 // askAction: started without arguments from Explorer (a double click): a short menu instead of the usage text
 func askAction() []string {
+	if scriptName == entryNav2Script {
+		return askActionEntryNav2()
+	}
 	fmt.Println("CarPlay Advanced Settings installer")
 	fmt.Println("Connect the computer to the car's OBD port with an ENET cable, ignition on.")
 	fmt.Println()
@@ -114,6 +117,45 @@ func askAction() []string {
 		return []string{"check"}
 	case "7":
 		return []string{"safe-off", "--restart-hmi"}
+	}
+	return []string{"--help"}
+}
+
+const entryNav2Script = "carplay-advanced-entrynav2.sh"
+
+// askActionEntryNav2: the Entry Evo installer (carplay-advanced-entrynav2.sh) double-clicked: what it does, in its order
+func askActionEntryNav2() []string {
+	fmt.Println("CarPlay Advanced Settings installer for EntryNav2 / Entry Evo")
+	fmt.Println("Connect the computer to the head unit with the ENET cable, ignition on.")
+	fmt.Println()
+	fmt.Println("  1  Install or update (asks before every step; the head unit restarts at the end)")
+	fmt.Println("  2  Check (read only)")
+	fmt.Println("  3  Status")
+	fmt.Println("  4  Switch off (from the head unit's next start)")
+	fmt.Println("  5  Switch on again")
+	fmt.Println("  6  Uninstall")
+	fmt.Println("  7  Help (all options; run carplay-advanced-entrynav2.exe <action> [options] from a Command Prompt)")
+	fmt.Println()
+	fmt.Print("Choose 1-7: ")
+	f, closeFn, err := openTTYFlag(os.O_RDONLY)
+	if err != nil {
+		return []string{"--help"}
+	}
+	line, _ := bufio.NewReader(f).ReadString('\n')
+	closeFn()
+	switch strings.TrimSpace(line) {
+	case "1":
+		return []string{"install"}
+	case "2":
+		return []string{"check"}
+	case "3":
+		return []string{"status"}
+	case "4":
+		return []string{"disable"}
+	case "5":
+		return []string{"enable"}
+	case "6":
+		return []string{"uninstall"}
 	}
 	return []string{"--help"}
 }
