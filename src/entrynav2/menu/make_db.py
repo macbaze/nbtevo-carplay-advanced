@@ -37,6 +37,8 @@ TEXTS = {
     # The rows are cut at the list's edge, not wrapped (LT_List): a text must fit one row of the wide list.
     14: "Test directions in the cluster and HUD",
     15: "Pretend directions for 20 s: an arrow, a street, a distance",
+    # 16 / 17: since 2026-12-22 the position goes out on CARPLAY's own timer (the hook sits in the slot CARPLAY's own code
+    # calls once a second); the build of 2026-12-21 sent from the hook's own thread and CARPLAY died with core dumps.
     16: "Send car positioning data to CarPlay",
     17: "The car's own position, to the phone once a second",
     30: " ",  # the preview's (empty) title
